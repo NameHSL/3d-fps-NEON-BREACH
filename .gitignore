@@ -1,0 +1,31 @@
+# OS / editor
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+*.log
+.vscode/
+.idea/
+
+# temp test scaffolding I created during development
+_*.cjs
+_smoke*.cjs
+_regress*.cjs
+_real*.cjs
+_look*.cjs
+_probe*.cjs
+_raytest*.cjs
+_verify*.cjs
+_final*.cjs
+_mouselook*.cjs
+_coretest*.cjs
+_fetch*.cjs
+_apicheck*.cjs
+_apisymbols*.cjs
+_boot_test*.cjs
+test_harness.mjs
+test_levels.mjs
+
+# node (not used at runtime, but in case)
+node_modules/
+package-lock.json

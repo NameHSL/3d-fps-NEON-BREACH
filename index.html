@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEON BREACH 3D — 霓虹突袭</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #03000a;
+    overflow: hidden;
+    font-family: 'Courier New', monospace;
+    user-select: none;
+  }
+  #app { position: fixed; inset: 0; }
+  #gameCanvas { display: block; width: 100%; height: 100%; }
+
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none; z-index: 4;
+    box-shadow: inset 0 0 220px 40px rgba(0,0,0,0.85);
+    background: radial-gradient(ellipse at center, transparent 55%, rgba(20,0,40,0.35) 100%);
+  }
+  #scanlines {
+    position: fixed; inset: 0; pointer-events: none; z-index: 5; opacity: 0.10;
+    background: repeating-linear-gradient(to bottom, rgba(0,0,0,0) 0px, rgba(0,0,0,0) 2px, rgba(0,0,0,0.5) 3px);
+    mix-blend-mode: multiply;
+  }
+  #damageFlash {
+    position: fixed; inset: 0; pointer-events: none; z-index: 6; opacity: 0; transition: opacity .12s;
+    background: radial-gradient(ellipse at center, transparent 30%, rgba(255,0,50,0.6) 100%);
+  }
+  #hud {
+    position: fixed; inset: 0; pointer-events: none; z-index: 7;
+    color: #cff; text-shadow: 0 0 8px currentColor;
+  }
+  #hud .crosshair { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); }
+
+  #overlay {
+    position: fixed; inset: 0; z-index: 20;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    color: #0ff; text-align: center;
+    background: radial-gradient(ellipse at center, rgba(70,0,110,0.5), rgba(2,0,10,0.96));
+    backdrop-filter: blur(3px); transition: opacity .4s;
+  }
+  #overlay.hidden { opacity: 0; pointer-events: none; }
+  .glow-title {
+    font-size: clamp(42px, 9vw, 112px); font-weight: bold; letter-spacing: 8px;
+    text-shadow: 0 0 12px #0ff, 0 0 30px #0ff, 0 0 60px #f0f, 0 0 95px #f0f;
+    animation: flicker 3.5s infinite alternate;
+  }
+  @keyframes flicker { 0%,18%,22%,25%,53%,57%,100%{opacity:1} 20%,24%,55%{opacity:.55} }
+  .subtitle { color:#f0f; font-size:clamp(13px,2vw,20px); letter-spacing:5px; margin-bottom:26px; text-shadow:0 0 12px #f0f; }
+  .panel {
+    background: rgba(8,0,22,0.72); border:2px solid #0ff; border-radius:12px;
+    padding: 22px 32px; margin: 8px 0; max-width: 640px; color:#aef;
+    font-size: 14px; line-height: 1.95;
+    box-shadow: 0 0 30px rgba(0,255,255,.25), inset 0 0 30px rgba(255,0,255,.1);
+  }
+  .panel b { color:#ff0; text-shadow:0 0 8px #ff0; }
+  .btn {
+    margin-top: 24px; padding: 16px 52px; font-family:inherit; font-size:22px; font-weight:bold;
+    letter-spacing:3px; color:#05010f; background:linear-gradient(135deg,#0ff,#f0f);
+    border:none; border-radius:42px; cursor:pointer;
+    box-shadow:0 0 25px #0ff,0 0 50px #f0f; transition:transform .15s, box-shadow .15s;
+  }
+  .btn:hover { transform:scale(1.06); box-shadow:0 0 45px #0ff,0 0 80px #f0f; }
+  #msg { margin-top:16px; font-size:17px; color:#fff; min-height:24px; text-shadow:0 0 10px #f55; }
+  .hint { color:#089; font-size:12px; margin-top:14px; letter-spacing:2px; }
+  .loading { color:#0ff; font-size:15px; letter-spacing:3px; margin-top:18px; }
+</style>
+</head>
+<body>
+<div id="app"><canvas id="gameCanvas"></canvas></div>
+<div id="vignette"></div>
+<div id="scanlines"></div>
+<div id="damageFlash"></div>
+<div id="hud"></div>
+
+<div id="overlay">
+  <div class="glow-title">NEON BREACH 3D</div>
+  <div class="subtitle">霓 虹 突 袭 · 真 3D 重 制</div>
+  <div class="panel" id="introPanel">
+    🎮 <b>操作</b><br>
+    <b>W A S D</b> 移动 · <b>鼠标</b> 转向 · <b>鼠标左键</b> 射击<br>
+    <b>SHIFT</b> 冲刺 · <b>空格</b> 跳跃 · <b>1 / 2 / 3</b> 切换武器 · <b>R</b> 装弹 · <b>F</b> 手电<br>
+    <br>
+    💀 深入霓虹数据网格，以真 3D 视角击毁所有 <b>机械幽灵</b>，
+    收集能量晶核、护盾与弹药，一层层突破更深的维度。<br><br>
+    🔫 <b>武器：</b>① 脉冲手枪 ② 散射霰枪 ③ 等离子速射<br>
+    👾 <b>敌人：</b>漂浮核心 · 潜行蛛机 · 重装机甲（精英变体掉落更好）<br>
+    🧬 <b>肉鸽：</b>每层清除后从 3 项强化中选 1，永久叠加；点击 <b>⚙ 设置</b> 调整鼠标/视野/音量
+  </div>
+  <button class="btn" id="startBtn">▶ 进入网格</button>
+  <div id="msg"></div>
+  <div class="hint">桌面端全屏体验最佳 · 点击画面锁定鼠标 · 加载真 3D 资源中…</div>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script src="src/nb.core.js"></script>
+<script src="src/nb.input.js"></script>
+<script src="src/nb.audio.js"></script>
+<script src="src/nb.settings.js"></script>
+<script src="src/nb.perks.js"></script>
+<script src="src/nb.world.js"></script>
+<script src="src/nb.models.js"></script>
+<script src="src/nb.entities.js"></script>
+<script src="src/nb.enemies.js"></script>
+<script src="src/nb.player.js"></script>
+<script src="src/nb.renderer.js"></script>
+<script src="src/nb.hud.js"></script>
+<script src="src/nb.game.js"></script>
+</body>
+</html>
