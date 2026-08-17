@@ -23,7 +23,8 @@
 
   const World = {
     grid: [], gridW: 0, gridH: 0, CELL: CFG.CELL, WALL_H: CFG.WALL_H,
-    _meshes: [], _seed: 1, _chamberIdx: null,
+    _meshes: [], _geoms: null, _mats: null, _texs: null,   // _geoms/_mats/_texs：本层资源清单（dispose 回收）
+    _seed: 1, _chamberIdx: null,
     theme: null, palette: null,
     _arenaCell: null, _arenaCells: null,
     _secretCells: null, _secretReward: null, _secretDoor: null,
@@ -34,6 +35,16 @@
       const themes = (CFG.THEMES && CFG.THEMES.length) ? CFG.THEMES : THEME_FALLBACK;
       for (const t of themes) if (t.maxLevel >= level) return t;
       return themes[themes.length - 1];
+    },
+    /* R2（P1-12 色盲模式，契约 §5.3）：按模式替换调色板。
+       复制后逐色经 NB.Palette.map 映射（mode=0 恒等 → 正常模式零变化），
+       不改写 theme.palette 本体（themeForLevel 返回共享引用，避免污染其他层）；
+       regionColor / buildThree / HUD 小地图读 this.palette，自动跟随。 */
+    setPaletteMode(mode) {
+      const base = (this.theme && this.theme.palette) || PALETTE_BASE;
+      const mapC = (NB.Palette && NB.Palette.map) ? NB.Palette.map : (c) => c;
+      this.palette = base.map(c => mapC(c, mode || 0));
+      return this.palette;
     },
     isChamberCell(cx, cz) { return !!(this._chamberIdx && this._chamberIdx.has(cz * this.gridW + cx)); },
     deadEndCells() { return this._deadEnds.slice(); },
@@ -213,7 +224,8 @@
       this.grid = m;
       // depth theme: palette + floor/fog/accent for buildThree / HUD / renderer
       this.theme = this.themeForLevel(level);
-      this.palette = this.theme.palette || PALETTE_BASE;
+      // R2（P1-12）：palette 经色盲模式映射（复制品，不改写 theme.palette 本体）
+      this.setPaletteMode((NB.Settings && NB.Settings.values && NB.Settings.values.palette) || 0);
       return m;
     },
     // BFS reachability map from (sx, sy)
@@ -438,7 +450,10 @@
         scene.add(capAcc); this._meshes.push(capAcc);
       }
 
-      // obstacles: 6 neon pillar, 7 energy crate, 8 low barrier, 9 bunker
+      // 障碍物：6 霓虹柱 / 7 能量箱 / 8 低矮路障 / 9 掩体。
+      // R2（P1-11）静态批渲染：全部合并为 InstancedMesh（障碍 draw call ≤ 8），
+      // 复用同一几何/同一材质/同一颜色，实例矩阵与原 Mesh.position/rotation 逐像素一致；
+      // 随机消费顺序不变（barrier 旋转仍逐格调用一次 Math.random()，行优先扫描）。
       const pillarMat = new THREE.MeshStandardMaterial({ color: 0x14142e, emissive: 0x00e6ff, emissiveIntensity: 0.5, metalness: 0.6, roughness: 0.3 });
       const pillarGeom = new THREE.CylinderGeometry(0.24, 0.24, H, 10);
       const ringGeom = new THREE.CylinderGeometry(0.31, 0.31, 0.16, 10);
@@ -453,35 +468,59 @@
       const barTopMat = new THREE.MeshBasicMaterial({ color: accent });
       const bunkerGeom = new THREE.BoxGeometry(0.72, 0.95, 0.72);
       const bunkerMat = new THREE.MeshStandardMaterial({ color: 0x1a1a34, emissive: 0xffae00, emissiveIntensity: 0.2, metalness: 0.5, roughness: 0.5 });
+
+      // 按 tile 类型收集实例（bunker 中心柱与 pillar 同几何同材质 → 合并同一实例化网格）
+      const tiles = { pillar: [], ring: [], crate: [], crateTop: [], barrier: [], barrierTop: [], bunker: [] };
       for (let y = 0; y < this.gridH; y++) for (let x = 0; x < this.gridW; x++) {
         const v = this.grid[y][x];
-        if (v === TILE.PILLAR || v === TILE.CRATE || v === TILE.BARRIER || v === TILE.BUNKER) {
-          const [wx, wz] = this.cellToWorld(x, y);
-          if (v === TILE.PILLAR) {
-            const p = new THREE.Mesh(pillarGeom, pillarMat);
-            p.position.set(wx, H / 2, wz); scene.add(p); this._meshes.push(p);
-            const ring = new THREE.Mesh(ringGeom, ringMat);
-            ring.position.set(wx, H - 0.08, wz); scene.add(ring); this._meshes.push(ring);
-          } else if (v === TILE.CRATE) {
-            const crate = new THREE.Mesh(crateGeom, crateMat);
-            crate.position.set(wx, 0.6, wz); scene.add(crate); this._meshes.push(crate);
-            const top = new THREE.Mesh(crateTopGeom, crateTopMat);
-            top.position.set(wx, 1.25, wz); scene.add(top); this._meshes.push(top);
-          } else if (v === TILE.BARRIER) {
-            const rot = Math.random() < 0.5 ? 0 : Math.PI / 2;
-            const b = new THREE.Mesh(barGeom, barMat);
-            b.position.set(wx, 0.75, wz); b.rotation.y = rot; scene.add(b); this._meshes.push(b);
-            const bt = new THREE.Mesh(barTopGeom, barTopMat);
-            bt.position.set(wx, 1.55, wz); bt.rotation.y = rot; scene.add(bt); this._meshes.push(bt);
-          } else { // TILE.BUNKER: center pillar + four corner crates (single-cell stack)
-            const p = new THREE.Mesh(pillarGeom, pillarMat);
-            p.position.set(wx, H / 2, wz); scene.add(p); this._meshes.push(p);
-            for (const [ox, oz] of [[-0.55, -0.55], [0.55, -0.55], [-0.55, 0.55], [0.55, 0.55]]) {
-              const cr = new THREE.Mesh(bunkerGeom, bunkerMat);
-              cr.position.set(wx + ox, 0.48, wz + oz); scene.add(cr); this._meshes.push(cr);
-            }
-          }
+        if (v === TILE.PILLAR) { tiles.pillar.push([x, y]); tiles.ring.push([x, y]); }
+        else if (v === TILE.CRATE) { tiles.crate.push([x, y]); tiles.crateTop.push([x, y]); }
+        else if (v === TILE.BARRIER) {
+          const rot = Math.random() < 0.5 ? 0 : Math.PI / 2;   // 与原实现逐格同序消费
+          tiles.barrier.push([x, y, rot]); tiles.barrierTop.push([x, y, rot]);
         }
+        else if (v === TILE.BUNKER) { tiles.pillar.push([x, y]); tiles.bunker.push([x, y]); }
+      }
+      // 实例化辅助：translation + 可选绕 Y 旋转（barrier）
+      const putInst = (inst, list, yOff, rotIdx) => {
+        const m4 = new THREE.Matrix4();
+        list.forEach((c, i) => {
+          const [wx, wz] = this.cellToWorld(c[0], c[1]);
+          const rot = rotIdx == null ? 0 : (c[rotIdx] || 0);
+          if (rot) { m4.makeRotationY(rot); m4.setPosition(wx, yOff, wz); }
+          else m4.makeTranslation(wx, yOff, wz);
+          inst.setMatrixAt(i, m4);
+        });
+        inst.instanceMatrix.needsUpdate = true;
+      };
+      const addInst = (geom, mat, list, yOff, tile, rotIdx) => {
+        if (!list.length) return;                 // 无实例不建网格（省空 draw call）
+        const inst = new THREE.InstancedMesh(geom, mat, list.length);
+        inst.frustumCulled = false;
+        inst.userData.tile = tile;                // 供测试断言（_test_perf）
+        putInst(inst, list, yOff, rotIdx);
+        scene.add(inst); this._meshes.push(inst);
+      };
+      addInst(pillarGeom, pillarMat, tiles.pillar, H / 2, 'pillar');
+      addInst(ringGeom, ringMat, tiles.ring, H - 0.08, 'pillar');
+      addInst(crateGeom, crateMat, tiles.crate, 0.6, 'crate');
+      addInst(crateTopGeom, crateTopMat, tiles.crateTop, 1.25, 'crate');
+      addInst(barGeom, barMat, tiles.barrier, 0.75, 'barrier', 2);
+      addInst(barTopGeom, barTopMat, tiles.barrierTop, 1.55, 'barrier', 2);
+      // bunker：每格 4 个角箱（同一实例化网格，同几何同材质）
+      if (tiles.bunker.length) {
+        const inst = new THREE.InstancedMesh(bunkerGeom, bunkerMat, tiles.bunker.length * 4);
+        inst.frustumCulled = false;
+        inst.userData.tile = 'bunker';
+        const m4 = new THREE.Matrix4();
+        const offs = [[-0.55, -0.55], [0.55, -0.55], [-0.55, 0.55], [0.55, 0.55]];
+        let k = 0;
+        for (const c of tiles.bunker) {
+          const [wx, wz] = this.cellToWorld(c[0], c[1]);
+          for (const [ox, oz] of offs) { m4.makeTranslation(wx + ox, 0.48, wz + oz); inst.setMatrixAt(k++, m4); }
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        scene.add(inst); this._meshes.push(inst);
       }
 
       // spawn chamber polish: glow ring at spawn point + doorway arch (LEVEL_DESIGN §3.5)
@@ -537,6 +576,25 @@
           scene.add(bar); this._meshes.push(bar);
         }
       }
+
+      // R2 资源生命周期：收集本层创建的几何体/材质/纹理（共享对象去重），
+      // 供 dispose() 统一回收，防止换层泄漏
+      const gs = new Set(), ms = new Set(), ts = new Set();
+      for (const m of this._meshes) {
+        if (m.geometry) gs.add(m.geometry);
+        const mat = m.material;
+        if (mat) {
+          const arr = Array.isArray(mat) ? mat : [mat];
+          for (const mm of arr) {
+            ms.add(mm);
+            if (mm.map) ts.add(mm.map);               // 地板霓虹网格纹理（本层独占）
+            if (mm.emissiveMap) ts.add(mm.emissiveMap);
+          }
+        }
+      }
+      this._geoms = Array.from(gs);
+      this._mats = Array.from(ms);
+      this._texs = Array.from(ts);
     },
 
     // true if the wall cell (x,y) touches any spawn-chamber cell
@@ -570,9 +628,11 @@
     dispose() {
       for (const m of this._meshes) {
         if (m.parent) m.parent.remove(m);
-        if (m.geometry && !m._shared) m.geometry.dispose();
-        if (m.material) { /* shared mats kept */ }
       }
+      // R2 资源生命周期：统一回收本层创建的几何体/材质/纹理（共享对象已去重，幂等）
+      if (this._geoms) { for (const g of this._geoms) { if (g) g.dispose(); } this._geoms = []; }
+      if (this._mats) { for (const mt of this._mats) { if (mt) mt.dispose(); } this._mats = []; }
+      if (this._texs) { for (const tx of this._texs) { if (tx) tx.dispose(); } this._texs = []; }
       this._meshes = [];
     },
   };

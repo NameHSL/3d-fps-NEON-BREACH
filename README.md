@@ -28,6 +28,7 @@
 
 - `node _realtest.cjs`：真实 Three.js + 全部模块的命中判定回归（4 把武器 + 隐形命中盒）
 - `node _test_boss.cjs` / `_test_drone.cjs` / `_test_difficulty.cjs` / `_test_regression.cjs`：Boss 契约与胜利条件、自爆蜂群、难度曲线、全模块回归
+- R2 新增（`_test_unlock.cjs` 武器层数解锁 / `_test_feel.cjs` 跳跃缓冲·冲刺冷却·装弹重置 / `_test_perf.cjs` 渲染分档与 draw call 预算 / `_test_colorblind.cjs` 色盲色板 / `_test_balance.cjs` 数值基线锁）
 - 设计/关卡/美术/测试文档见 `docs/`（DESIGN.md 为策划主文档，含接口契约）
 
 ## 结构

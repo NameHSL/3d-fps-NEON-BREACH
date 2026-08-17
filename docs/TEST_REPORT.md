@@ -146,3 +146,93 @@ const i = this.list.indexOf(e); if (i >= 0) this.list.splice(i, 1);
 | `docs/TEST_REPORT.md` | 本报告 |
 
 *本报告为活文档：开发代理合入 §4 缺口修复后，应重跑 `node _test_drone.cjs` 确认转绿并回写本表。*
+
+---
+
+# 附录 A · R2 迭代追加（R2_SPEC 验收）
+
+> 执行日期：2026-08-17（会话内）
+> 依据：docs/R2_SPEC.md §9 测试门槛（既有 26 断言保持全绿 + 新增 ≈43 断言，合计 ≥69）
+> 范围：仅测试侧文件（`_realtest.cjs` 适配、`_test_harness.cjs` 增补导出、`_test_boss.cjs` 增补、新增 `_test_r2.cjs` 并随后按 §9.2 拆分为 5 个规格命名文件）；**未修改任何 src/* 与 index.html**
+
+## A.0 结论速览
+
+| 文件 | 用例数 | 结果 | 退出码 |
+|---|---|---|---|
+| `_realtest.cjs`（R1，已适配 §9.1） | 4 | ✅ 通过 | 0 |
+| `_test_boss.cjs`（R1 + #3f/#3g） | 11 | ✅ 通过 | 0 |
+| `_test_drone.cjs`（R1） | 6 | ✅ 通过 | 0 |
+| `_test_difficulty.cjs`（R1） | 2 | ✅ 通过 | 0 |
+| `_test_regression.cjs`（R1） | 5 | ✅ 通过 | 0 |
+| `_test_unlock.cjs`（R2 新增，§2.5 P1-9） | 13 | ✅ 通过 | 0 |
+| `_test_feel.cjs`（R2 新增，§3.4 P1-10） | 7 | ✅ 通过 | 0 |
+| `_test_perf.cjs`（R2 新增，§4.6 P1-11） | 16 | ✅ 通过 | 0 |
+| `_test_colorblind.cjs`（R2 新增，§5.4 P1-12） | 13 | ✅ 通过 | 0 |
+| `_test_balance.cjs`（R2 新增，§6.3/§7.1） | 11 | ✅ 通过 | 0 |
+| **合计** | **88** | **全部通过** | **全部 0** |
+
+**R2 五项功能（P1-9 解锁 / P1-10 手感 / P1-11 性能 / P1-12 色盲 / 平衡复核 + 遗留修复）经代码核查与 62 条新断言全部验证实现完整，无实现缺口，无失败用例。** 验收底线（≥69 条、全部退出码 0）达成：88 ≥ 69 ✔。
+
+## A.1 测试侧改动清单
+
+| 文件 | 改动 | 依据（R2_SPEC） |
+|---|---|---|
+| `_realtest.cjs` | `startGame()` 后、武器循环前加 `NB.Game.level = 10;` | §9.1：P1-9 后 L1 下 `switchTo(2/3)`（SMG L3/电弧 L5）会被拒绝，武器回归必须解锁到 L10 才能跑满 4 把 |
+| `_test_harness.cjs` | 导出 `dispatch(tg, type, ev)`（向已注册监听对象派发事件） | §3.4 冲刺用例需模拟按住 Shift/W 的 `keydown` |
+| `_test_boss.cjs` | 增补 #3f/#3g：stub `sfx.bossIntro` / `sfx.bossPhase` 计数 | §7.2 Boss 音效接线防回归 |
+| `_test_unlock.cjs` | 新增（13 断言） | §9.2 `_test_unlock.cjs`（≈9） |
+| `_test_feel.cjs` | 新增（7 断言） | §9.2 `_test_feel.cjs`（≈6） |
+| `_test_perf.cjs` | 新增（16 断言） | §9.2 `_test_perf.cjs`（≈8） |
+| `_test_colorblind.cjs` | 新增（13 断言） | §9.2 `_test_colorblind.cjs`（≈8） |
+| `_test_balance.cjs` | 新增（11 断言） | §9.2 `_test_balance.cjs`（≈10） |
+
+> **拆分说明（R2 修复轮）**：初版以单一 `_test_r2.cjs`（60 断言，5 大节 A–E）交付，随后按 §9.2 的文件命名契约拆分为上表 5 个独立文件，断言内容与总数（60）不变；`_test_r2.cjs` 已删除，避免与规格命名重复。
+
+## A.2 R2 新增 5 文件用例结果（原 `_test_r2.cjs` A–E 节，拆分后逐文件独立运行）
+
+### A 武器层数解锁（P1-9，13 条，§2.5）— 全绿
+- `CFG.WEAPONS[2].unlockLevel === 3`、`[3] === 5`；手枪/霰枪无 `unlockLevel`（L1 即用）。
+- 开局 L1：`isUnlocked(2/3) === false`；`switchTo(2)` 返回 `false` 且 `weaponIdx` 不变（0）；拒绝时 `HUD.toast` 收到「⚠ 等离子速射 需抵达数据层 3 解锁」。
+- L3：`isUnlocked(2) === true` 且 `switchTo(2) === true` → `weaponIdx === 2`；L4 电弧未解锁；L5 解锁且 `switchTo(3)` 成功。
+- `_loadLevel`（层 3）触发「🔓 等离子速射 已解锁」toast；菜单态（level=1）无解锁 toast。
+- `toMenu()` 后 `overlay.innerHTML` 含「电弧枪」「3 层解锁」「1 / 2 / 3 / 4」（MENU_HTML 文案同步，含 FIX_REPORT §10 遗留 #1 修复验证）。
+
+### B 手感微调（P1-10，7 条，§3.4）— 全绿
+- 跳跃缓冲：空中缓冲 0.1s 落地仍起跳（`vy=4.976 > 0`）；窗口耗尽后落地不跳（`vy===0`）。
+- 冲刺冷却：松开 Shift 后 `_sprintCd === 0.25`；冷却期内位移 ≈ `4.6×0.016`（0.0736，无 sprintMul），冷却结束 ≈ `4.6×1.65×0.016`（0.1214，加速生效）。
+- 装弹完成瞬间 `ws.cd` 重置为 0（ammo 0→10）；死亡后 `tryShoot` 被拦截（弹药/开火计数不变）。
+
+### C 渲染性能（P1-11，16 条，§4.6）— 全绿
+- 配置锁：low/std 粒子 450/900、尘埃 300/600、星空 250/500、弹幕 40/60；`detect` 低配机→low、高配机→std。
+- L10 静态 draw call 估算（scene isMesh 总数）= **27 ≤ 40**；普通 Mesh = **9 ≤ 20**；障碍零普通网格（`isMesh && !isInstancedMesh && userData.tile` 不存在）；障碍 InstancedMesh = **7 ≤ 8**（L10 网格含 10 格障碍：pillar 3 / crate 3 / barrier 2 / bunker 2）。
+- 粒子预算随档位 std=900 / low=450；低配连发 600 粒 → 活跃 ≤ 450。
+- 尘埃点数 300(low)/600(std)、星空 250(low)/500(std)。
+- 弹幕峰值保护：low 连发 50 → list=40 且最新一发（x=49）在列、最早（x=0）已移除；std 连发 70 → list=60。
+
+### D 色盲模式（P1-12，13 条，§5.4）— 全绿
+- `Settings.DEFAULTS.palette === 0` 且设置 UI 行（`_els.palette`）已建。
+- 关键对全命中：`map(0xff0066,1)=0xff6a00`、`map(0x00ff66,1)=0x00bfff`（红/绿可区分）、`map(0x00ffff,1)=0x00ffff`（青保持）、`map(0x00e6ff,2)=0xbf00ff`、`map(0xffe600,2)=0xff4000`。
+- `apply(1)` 改写 `CFG.ENEMIES.mech/stalker`、武器色（arc `0x66ff33→0x33ccff`）、Boss 主色；`apply(0)` 幂等还原。
+- `apply(1)` 后 `World.palette` 首色被映射（`0xff3355→0xff8833`）且 `theme.palette` 本体未变（不污染共享主题）。
+- `Palette.css(0x0f6,1)` 返回合法 `#rrggbb`（`#0000f6`）且 ≠ 原色；`palette` 持久化走 `nb_settings` 通道（save→load 保持 1）。
+
+### E 数值基线锁 + 遗留（§6.3 / §7.1，11 条）— 全绿
+- 武器基线：pistol {28, 0.26, 0.012, 1} / shotgun {16, 0.72, 0.14, 8} / smg {13, 0.07, 0.05, 1} / arc {38, 0.5, 0.02, 1, pierce:2}；解锁 smg=3、arc=5。
+- 难度系数：hpBase 0.10 / hpQuad 0.006 / dmgBase 0.045 / countCap 22 / eliteCap 0.32；`hpScale(10)=2.386 ∈ [2.38, 2.40]`。
+- Boss：base {1600, 20, 6, 2500}；`spawnBoss(5).hp=1600`、`spawnBoss(10).hp=3200`。
+- Perks：might max5×1.15 / rapid max4×0.85 / precision max5×0.08 / bulwark max3 / regen max3×1.5 / vampire max3×5。
+- 遗留：`CFG.ENEMIES.boss.subtype === 'titan'`（§7.1）。
+
+### F Boss 音效接线（`_test_boss.cjs` #3f/#3g，2 条，§7.2）— 全绿
+- #3f：stub `sfx.bossIntro` 计数 → `spawnBoss(5)` 被调 1 次。
+- #3g：stub `sfx.bossPhase` 计数 → 半血（过 66% 阈值）+ `Enemies.update(0.05)` 驱动转阶段 → 被调 ≥1 次。
+
+## A.3 说明与观察
+
+1. **R2_SPEC §5.4 #5 示例与 §5.2 算法的一处出入**：示例写「`CFG.WEAPONS[2].color` 被映射」，但 SMG 品红 `0xff00cc`（色相 312°）不在红绿位移区间 `[0,30]∪[330,360]∪[80,160]`，RG 模式下保持不变；实际被映射的武器色是绿色系 arc `0x66ff33 → 0x33ccff`（105°→195°）。测试按算法断言 arc（D10）并在测试内注释注明——以算法契约为准。
+2. **A13 的 overlay 断言**：harness 的 `el()` 桩 `innerHTML` 可写读（`set` 存储 / `get` 返回），并临时让 `getElementById('startBtn')` 返回 `null` 以走真实 MENU_HTML 还原路径——R2_SPEC §9 注的「降级为人工核对项」未启用，行为级断言成立。
+3. **`_test_unlock.cjs` A13 之后的世界状态**：A 节 `toMenu()` 会 `World.dispose()` 清空网格；B 节（`_test_feel.cjs`）随即手工铺设 5×5 开放地图隔离移动/碰撞干扰；C 节（`_test_perf.cjs`）重新 `generate(10)` + `buildThree` 统计静态网格——各文件各节互不依赖，顺序可重排。
+4. **稳定性**：`_realtest.cjs`（适配后）与 R2 五个新文件各连跑 3 次 0 失败；其余 4 个 R1 文件未受本轮改动影响（仅 `_test_harness.cjs` 增补导出、`_test_boss.cjs` 增补用例）。
+5. **R1 全绿保持**：26 条 R1 断言全部通过，其中 `_realtest.cjs` 因 P1-9 解锁机制（L1 拒绝 SMG/电弧）按 R2_SPEC §9.1 的既定适配解锁到 L10 后恢复全绿，语义（4 把武器均造成真实伤害、冷却推进有效）不变。
+
+*本附录为活文档：后续迭代（R3+）新增功能时应同步扩展 R2 五个测试文件或新建 `_test_r3.cjs`，并回写本表。*

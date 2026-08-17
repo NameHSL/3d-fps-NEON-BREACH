@@ -19,6 +19,8 @@
       gravity: 14,
       maxHp: 100,
       mouseSens: 0.0022,
+      jumpBuffer: 0.12,   // P1-10 跳跃缓冲窗口（落地前 0.12s 内按跳仍起跳）
+      sprintCd: 0.25,     // P1-10 冲刺冷却（松开 Shift 后起算，冷却期内按住不加速）
     },
     FOV: 76,
     FAR: 120,
@@ -28,8 +30,8 @@
     WEAPONS: [
       { name: '脉冲手枪', key: 'pistol', dmg: 28, fireRate: 0.26, spread: 0.012, pellets: 1, mag: 14, reserve: Infinity, auto: false, range: 22, color: 0x00ffff },
       { name: '散射霰枪', key: 'shotgun', dmg: 16, fireRate: 0.72, spread: 0.14, pellets: 8, mag: 6, reserve: 36, auto: false, range: 13, color: 0xffaa00 },
-      { name: '等离子速射', key: 'smg', dmg: 13, fireRate: 0.07, spread: 0.05, pellets: 1, mag: 40, reserve: 240, auto: true, range: 18, color: 0xff00cc },
-      { name: '电弧枪', key: 'arc', dmg: 38, fireRate: 0.5, spread: 0.02, pellets: 1, mag: 8, reserve: 48, auto: false, range: 22, color: 0x66ff33, pierce: 2 },
+      { name: '等离子速射', key: 'smg', dmg: 13, fireRate: 0.07, spread: 0.05, pellets: 1, mag: 40, reserve: 240, auto: true, range: 18, color: 0xff00cc, unlockLevel: 3 },
+      { name: '电弧枪', key: 'arc', dmg: 38, fireRate: 0.5, spread: 0.02, pellets: 1, mag: 8, reserve: 48, auto: false, range: 22, color: 0x66ff33, pierce: 2, unlockLevel: 5 },
     ],
     ENEMIES: {
       core:    { name: '漂浮核心', hp: 28,  speed: 1.3, radius: 0.34, dmg: 8,  fireRate: 1.7, projSpeed: 7,  score: 100, scale: 0.5,  color: 0x00ffff, floatY: 1.1, stopDist: 1.6 },
@@ -38,7 +40,7 @@
       // P0-6 自爆蜂群：fireRate/projSpeed 置 0 → 不走射击分支，近身自爆
       drone:   { name: '自爆蜂群', hp: 14,  speed: 3.4, radius: 0.32, dmg: 26, fireRate: 0, projSpeed: 0, score: 120, scale: 0.35, color: 0xff3355, floatY: 0.85, stopDist: 0.1, blastRadius: 1.8, fuse: 0.55, fuseRange: 2.2 },
       // P0-3 Boss stub：防 kill()/_minimap 读 type='boss' 崩；score 置 0（奖励走 onBossDefeated）
-      boss:    { name: 'Boss', hp: 1, speed: 0, radius: 1.6, dmg: 0, fireRate: 0, projSpeed: 0, score: 0, scale: 1.5, color: 0xff2233, floatY: 2.2, stopDist: 0 },
+      boss:    { name: 'Boss', hp: 1, speed: 0, radius: 1.6, dmg: 0, fireRate: 0, projSpeed: 0, score: 0, scale: 1.5, color: 0xff2233, floatY: 2.2, stopDist: 0, subtype: 'titan' },
     },
 
     /* P0-5 难度曲线（DESIGN §5.4 / LEVEL_DESIGN §1.1） */
@@ -66,6 +68,17 @@
           timers: [2.0, 1.6, 1.2],
           attacks: { fan: 12, fanArc: Math.PI / 3, homing: 3, nova: 24, novaRadius: 5, summon: 2, summonEvery: 8 } },
       ],
+    },
+
+    /* P1-11 渲染质量分档（R2_SPEC §4.3）：低配自动降级；std 数值 == R1 现状（标准档零变化） */
+    RENDER_QUALITY: {
+      low: { particles: 450, dust: 300, sky: 250, projectiles: 40 },
+      std: { particles: 900, dust: 600, sky: 500, projectiles: 60 },
+      detect(env) {   // 纯函数：dpr<1.5 或 宽<1024 或 核数<=4 → 低配
+        const e = env || {};
+        const dpr = e.dpr != null ? e.dpr : (e.devicePixelRatio || 1);
+        return dpr < 1.5 || (e.width || 1280) < 1024 || (e.cores || 4) <= 4 ? 'low' : 'std';
+      },
     },
   };
 
@@ -105,4 +118,98 @@
   NB.CFG = CFG;
   NB.util = { clamp, lerp, rand, randInt, choice, dist, dist2, forward, right, angleTo, angleDiff, damp, makeRng, TAU };
   NB.version = '3D-1.0';
+
+  /* ============================================================
+     P1-12 色盲模式色板（R2_SPEC §5.3，纯函数无 THREE/DOM 依赖）
+     map(hex, mode)：RGB→HSL，仅改色相与饱和度下限，亮度不变。
+     mode 0 正常 / 1 红绿 / 2 蓝黄；apply(mode) 改写 CFG 与世界色板。
+     ============================================================ */
+  function _rgb2hsl(r, g, b) {
+    const rn = r / 255, gn = g / 255, bn = b / 255;
+    const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
+    const l = (max + min) / 2;
+    if (max === min) return { h: 0, s: 0, l };
+    const d = max - min;
+    const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    let h;
+    if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
+    else if (max === gn) h = (bn - rn) / d + 2;
+    else h = (rn - gn) / d + 4;
+    h /= 6;
+    return { h: h * 360, s, l };
+  }
+  function _hsl2rgb(h, s, l) {
+    const hue2rgb = (p, q, t) => {
+      if (t < 0) t += 1; if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    };
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    const hh = h / 360;
+    return [
+      Math.round(hue2rgb(p, q, hh + 1 / 3) * 255),
+      Math.round(hue2rgb(p, q, hh) * 255),
+      Math.round(hue2rgb(p, q, hh - 1 / 3) * 255),
+    ];
+  }
+  function _shiftHue(deg, mode) {
+    if (mode === 1) {
+      if (deg <= 30 || deg >= 330) return 25;        // 红橙 → 琥珀
+      if (deg >= 80 && deg <= 160) return 195;       // 绿 → 青蓝
+    } else if (mode === 2) {
+      if (deg >= 180 && deg <= 270) return 285;      // 青蓝 → 紫
+      if (deg >= 45 && deg <= 75) return 15;         // 黄 → 橙
+    }
+    return deg;
+  }
+
+  const Palette = {
+    MODES: { NORMAL: 0, RG: 1, BY: 2 },
+    map(hex, mode) {
+      mode = mode || 0;
+      if (mode === 0) return hex;
+      const r = (hex >> 16) & 255, g = (hex >> 8) & 255, b = hex & 255;
+      const hsl = _rgb2hsl(r, g, b);
+      const deg = _shiftHue(hsl.h, mode);
+      const s = Math.max(hsl.s, 0.55);
+      const [nr, ng, nb] = _hsl2rgb(deg, s, hsl.l);
+      return (nr << 16) | (ng << 8) | nb;
+    },
+    css(hex, mode) { return '#' + this.map(hex, mode).toString(16).padStart(6, '0'); },
+    apply(mode) {
+      mode = mode || 0;
+      // ① 首次调用深拷贝 CFG 颜色快照（此后始终从快照映射，保证幂等可还原）
+      if (!this._orig) {
+        const o = { enemies: {}, weapons: [], boss: {} };
+        const E = CFG.ENEMIES;
+        for (const k in E) if (E[k] && E[k].color != null) o.enemies[k] = E[k].color;
+        o.weapons = CFG.WEAPONS.map(w => (w ? w.color : 0));
+        const bt = CFG.BOSS && CFG.BOSS.types;
+        if (bt) for (const t of bt) if (t && t.color != null) o.boss[t.key] = t.color;
+        this._orig = o;
+      }
+      const o = this._orig;
+      const cf = (c) => (mode === 0 ? c : this.map(c, mode));
+      // ② 按 mode 改写 CFG 颜色（mode 0 还原快照，幂等）
+      for (const k in o.enemies) if (CFG.ENEMIES[k]) CFG.ENEMIES[k].color = cf(o.enemies[k]);
+      CFG.WEAPONS.forEach((w, i) => { if (w) w.color = cf(o.weapons[i]); });
+      const bt2 = CFG.BOSS && CFG.BOSS.types;
+      if (bt2) for (const t of bt2) if (t && o.boss[t.key] != null) t.color = cf(o.boss[t.key]);
+      // ③ 世界色板（不改写 theme.palette 本体，避免污染共享主题；World.generate 已映射时结果一致）
+      if (NB.World && NB.World.theme && NB.World.theme.palette) {
+        NB.World.palette = NB.World.theme.palette.map(c => cf(c));
+      }
+      // ④ 场景已建且世界已生成 → 重跑 buildThree 重烘焙静态网格（设置面板仅在暂停/菜单态打开，安全）
+      if (NB.Renderer && NB.Renderer.scene && NB.World && NB.World.buildThree &&
+          NB.World.gridW > 0 && NB.World.gridH > 0 && NB.World._chamberIdx) {
+        try { NB.World.buildThree(NB.Renderer.scene); } catch (err) { /* 场景未就绪时静默 */ }
+      }
+      return mode;
+    },
+  };
+
+  NB.Palette = Palette;
 })(window.NB = window.NB || {});

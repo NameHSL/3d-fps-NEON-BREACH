@@ -8,6 +8,31 @@
   const { CFG } = NB;
   const T = () => (window.THREE || NB.THREE);
 
+  /* R2（P1-11）画质档位解析：优先 NB.Settings.quality（Settings.init 自动检测），
+     缺失时按 CFG.RENDER_QUALITY.detect 同规则现场检测；均不可用回落标准档。
+     标准档数值 = 现状（尘埃 600 / 星空 500）。 */
+  const quality = () => {
+    const q = NB.Settings && NB.Settings.quality;
+    if (q === 'low' || q === 'std') return q;
+    const RQ = NB.CFG && NB.CFG.RENDER_QUALITY;
+    if (RQ && RQ.detect) {
+      try {
+        const w = window || {};
+        return RQ.detect({
+          devicePixelRatio: w.devicePixelRatio || 1, dpr: w.devicePixelRatio || 1,
+          width: w.innerWidth || 1280,
+          cores: (w.navigator && w.navigator.hardwareConcurrency) || 4,
+        });
+      } catch (e) { /* 检测失败回落标准档 */ }
+    }
+    return 'std';
+  };
+  const tierValue = (key, def) => {
+    const RQ = NB.CFG && NB.CFG.RENDER_QUALITY;
+    const q = quality();
+    return (RQ && RQ[q] && RQ[q][key] != null) ? RQ[q][key] : def;
+  };
+
   /* 层带氛围表（本地兜底；nb.core.js 合入 CFG.MOOD 后以 CFG 为准，数值一致） */
   const MOOD = {
     bands: [
@@ -47,10 +72,7 @@
       this._ambColor = 0x5566aa;
 
       // 远景星空（默认隐藏；Boss 层天窗打开后由 setMood 显示）
-      this._sky = new THREE.Points(this._skyGeom(), new THREE.PointsMaterial({ size: 0.5, color: 0xaaccff, transparent: true, opacity: 0.8, depthWrite: false, fog: false }));
-      this._sky.frustumCulled = false;
-      this._sky.visible = false;
-      this.scene.add(this._sky);
+      this._buildSky();
 
       // 漂浮尘埃（环绕玩家，单次 draw call）
       this._buildDust();
@@ -59,11 +81,12 @@
       return true;
     },
 
-    /* 星空：半径 90 上半球均匀 500 点（ART §2.5） */
+    /* 星空：半径 90 上半球均匀 N 点（ART §2.5；N 按画质档分档，低配 250 / 标准 500 = 现状） */
     _skyGeom() {
       const THREE = T();
-      const pos = new Float32Array(500 * 3);
-      for (let i = 0; i < 500; i++) {
+      const N = tierValue('sky', 500);
+      const pos = new Float32Array(N * 3);
+      for (let i = 0; i < N; i++) {
         const a = Math.random() * Math.PI * 2;
         const el = Math.asin(Math.random());           // 0..π/2 仰角（上半球）
         const r = 90;
@@ -76,10 +99,34 @@
       return g;
     },
 
-    /* 尘埃粒子：600 点，32×6×32 盒内环绕玩家（ART §2.4） */
+    /* 重建星空 Points（先回收旧几何/材质，防重复 init/换档泄漏；R2 资源生命周期） */
+    _buildSky() {
+      const THREE = T(); if (!THREE || !this.scene) return null;
+      if (this._sky) {
+        if (this._sky.parent) this._sky.parent.remove(this._sky);
+        if (this._sky.geometry) this._sky.geometry.dispose();
+        if (this._sky.material) this._sky.material.dispose();
+        this._sky = null;
+      }
+      const sky = new THREE.Points(this._skyGeom(), new THREE.PointsMaterial({ size: 0.5, color: 0xaaccff, transparent: true, opacity: 0.8, depthWrite: false, fog: false }));
+      sky.frustumCulled = false;
+      sky.visible = false;
+      this._sky = sky;
+      this.scene.add(sky);
+      return sky;
+    },
+
+    /* 尘埃粒子：N 点，32×6×32 盒内环绕玩家（ART §2.4；N 按画质档分档，低配 300 / 标准 600 = 现状） */
     _buildDust() {
       const THREE = T(); if (!THREE || !this.scene) return;
-      const N = 600;
+      // 重建前回收旧尘埃（防重复调用/换档泄漏）
+      if (this._dust) {
+        if (this._dust.parent) this._dust.parent.remove(this._dust);
+        if (this._dust.geometry) this._dust.geometry.dispose();
+        if (this._dust.material) this._dust.material.dispose();
+        this._dust = null;
+      }
+      const N = tierValue('dust', 600);
       const pos = new Float32Array(N * 3);
       this._dustVel = [];
       for (let i = 0; i < N; i++) {

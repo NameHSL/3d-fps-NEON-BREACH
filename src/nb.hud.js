@@ -107,6 +107,13 @@
       clearTimeout(this._tt); this._tt = setTimeout(() => { el.toast.style.opacity = '0'; }, 1200);
     },
 
+    // P1-12 色盲：HUD 颜色经 NB.Palette.css 映射（mode 读 Settings.values.palette）
+    _css(hex) {
+      const sv = NB.Settings && NB.Settings.values;
+      const mode = sv && sv.palette != null ? sv.palette : 0;
+      return (NB.Palette && NB.Palette.css) ? NB.Palette.css(hex, mode) : '#' + hex.toString(16).padStart(6, '0');
+    },
+
     flashDamage() {
       if (!dmgFlash) return;
       dmgFlash.style.opacity = '0.9';
@@ -119,18 +126,21 @@
       const _nowU = performance.now();
       const _fdt = this._lastUpT ? (_nowU - this._lastUpT) / 1000 : 0.016;
       this._lastUpT = _nowU;
-      if (this._pulse.hp > 0) { this._pulse.hp -= _fdt; el.hp.style.boxShadow = '0 0 30px 8px #0f6'; }
-      else el.hp.style.boxShadow = '0 0 10px #0f6';
-      if (this._pulse.sh > 0) { this._pulse.sh -= _fdt; el.sh.style.boxShadow = '0 0 24px 6px #0af'; }
-      else el.sh.style.boxShadow = '0 0 8px #0af';
+      // P1-12 色盲：HP/SH 条与脉冲阴影色经 Palette 映射
+      const hpCol = this._css(0x0f6), hpColL = this._css(0xf33), shCol = this._css(0x0af);
+      if (this._pulse.hp > 0) { this._pulse.hp -= _fdt; el.hp.style.boxShadow = '0 0 30px 8px ' + hpCol; }
+      else el.hp.style.boxShadow = '0 0 10px ' + hpCol;
+      if (this._pulse.sh > 0) { this._pulse.sh -= _fdt; el.sh.style.boxShadow = '0 0 24px 6px ' + shCol; }
+      else el.sh.style.boxShadow = '0 0 8px ' + shCol;
       if (this._pulse.ammo > 0) { this._pulse.ammo -= _fdt; el.ammo.style.textShadow = '0 0 20px currentColor, 0 0 34px currentColor'; }
       else el.ammo.style.textShadow = '0 0 10px currentColor';
       if (this._hitT > 0) this._hitT -= _fdt;
       const maxHp = (NB.Perks && NB.Perks.maxHp) ? NB.Perks.maxHp() : CFG.PLAYER.maxHp;
       el.hp.style.width = util.clamp(P.hp / maxHp * 100, 0, 100) + '%';
-      el.hp.style.background = P.hp > 30 ? '#0f6' : '#f33';
+      el.hp.style.background = P.hp > 30 ? hpCol : hpColL;
       el.hpT.textContent = Math.ceil(P.hp);
       el.sh.style.width = util.clamp(P.shield, 0, 100) + '%';
+      el.sh.style.background = shCol;
       el.shT.textContent = Math.ceil(P.shield);
       el.score.textContent = NB.Game.score;
       el.layer.textContent = 'DATA LAYER ' + NB.Game.level;
@@ -156,10 +166,24 @@
         el.ammo.textContent = ws.reload > 0 ? '装弹中…' : (ws.ammo + (ws.reserve === Infinity ? ' / ∞' : ' / ' + ws.reserve));
         el.ammo.style.color = '#' + w.color.toString(16).padStart(6, '0');
       }
-      // slots highlight
+      // slots highlight + P1-9 锁态：未解锁槽位显示 🔒（textContent 替换数字）+ 灰化边框 + title
       Array.prototype.forEach.call(el.slots.children, (d, i) => {
-        d.style.background = i === P.weaponIdx ? '#' + CFG.WEAPONS[i].color.toString(16).padStart(6, '0') : 'rgba(0,0,0,.3)';
-        d.style.color = i === P.weaponIdx ? '#000' : '#' + CFG.WEAPONS[i].color.toString(16).padStart(6, '0');
+        const w = CFG.WEAPONS[i];
+        const col = '#' + w.color.toString(16).padStart(6, '0');
+        const unlocked = !NB.Player.isUnlocked || NB.Player.isUnlocked(i);
+        if (!unlocked) {
+          d.textContent = '🔒';
+          d.title = '数据层 ' + w.unlockLevel + ' 解锁';
+          d.style.borderColor = 'rgba(150,150,150,.4)';
+          d.style.background = 'rgba(0,0,0,.3)';
+          d.style.color = 'rgba(170,170,170,.55)';
+        } else {
+          if (d.textContent === '🔒') d.textContent = (i + 1);   // 解锁后恢复数字（data-i 结构不变）
+          d.title = '';
+          d.style.borderColor = col;
+          d.style.background = i === P.weaponIdx ? col : 'rgba(0,0,0,.3)';
+          d.style.color = i === P.weaponIdx ? '#000' : col;
+        }
       });
       // perks strip
       if (el.perks) {
@@ -238,6 +262,8 @@
       const c = fxC, W = fx.width, H = fx.height;
       if (!this._v3) this._v3 = new THREE.Vector3();
       const v = this._v3;
+      // P1-12 色盲：高/低/精英条色与边框经 Palette 映射
+      const barHi = this._css(0x19ff9c), barLo = this._css(0xff3344), barEl = this._css(0xffe600), barBd = this._css(0x0ff);
       c.textAlign = 'center'; c.textBaseline = 'middle';
       for (const e of NB.Enemies.list) {
         if (!e.alive || e.type === 'boss') continue;   // Boss 走顶部大血条，不画头顶小条（ART §4.4）
@@ -259,11 +285,11 @@
         c.globalAlpha = 0.9;
         c.fillStyle = 'rgba(0,0,0,0.6)';
         c.fillRect(sx - bw / 2, top, bw, bh);
-        c.fillStyle = frac > 0.4 ? (e.elite ? '#ffe600' : '#19ff9c') : '#ff3344';
+        c.fillStyle = frac > 0.4 ? (e.elite ? barEl : barHi) : barLo;
         c.fillRect(sx - bw / 2, top, bw * frac, bh);
-        c.strokeStyle = e.elite ? '#ffe600' : '#0ff'; c.lineWidth = 1;
+        c.strokeStyle = e.elite ? barEl : barBd; c.lineWidth = 1;
         c.strokeRect(sx - bw / 2, top, bw, bh);
-        if (e.elite) { c.fillStyle = '#ffe600'; c.font = 'bold 12px Courier New'; c.fillText('★', sx, top - 7); }
+        if (e.elite) { c.fillStyle = barEl; c.font = 'bold 12px Courier New'; c.fillText('★', sx, top - 7); }
         if (e.elite || d < 8) { c.fillStyle = '#fff'; c.font = '10px Courier New'; c.fillText(Math.ceil(e.hp), sx, top - (e.elite ? 18 : 8)); }
         c.globalAlpha = 1;
       }

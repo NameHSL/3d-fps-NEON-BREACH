@@ -14,11 +14,11 @@
     '<div class="panel" id="introPanel">' +
       '🎮 <b>操作</b><br>' +
       '<b>W A S D</b> 移动 · <b>鼠标</b> 转向 · <b>鼠标左键</b> 射击<br>' +
-      '<b>SHIFT</b> 冲刺 · <b>空格</b> 跳跃 · <b>1 / 2 / 3</b> 切换武器 · <b>R</b> 装弹 · <b>F</b> 手电<br>' +
+      '<b>SHIFT</b> 冲刺 · <b>空格</b> 跳跃 · <b>1 / 2 / 3 / 4</b> 切换武器 · <b>R</b> 装弹 · <b>F</b> 手电<br>' +
       '<br>' +
       '💀 深入霓虹数据网格，以真 3D 视角击毁所有 <b>机械幽灵</b>，' +
       '收集能量晶核、护盾与弹药，一层层突破更深的维度。<br><br>' +
-      '🔫 <b>武器：</b>① 脉冲手枪 ② 散射霰枪 ③ 等离子速射<br>' +
+      '🔫 <b>武器：</b>① 脉冲手枪 ② 散射霰枪 ③ 等离子速射（3 层解锁）④ 电弧枪·穿透（5 层解锁）<br>' +
       '👾 <b>敌人：</b>漂浮核心 · 潜行蛛机 · 重装机甲（精英变体掉落更好）<br>' +
       '🧬 <b>肉鸽：</b>每层清除后从 3 项强化中选 1，永久叠加；点击 <b>⚙ 设置</b> 调整鼠标/视野/音量' +
     '</div>' +
@@ -88,6 +88,9 @@
         if (NB.Renderer.applyTheme) NB.Renderer.applyTheme(NB.World.theme);
         else if (NB.Renderer.setMood) NB.Renderer.setMood(this.level);
       }
+
+      // P1-9 武器层数解锁 toast：层数跨过解锁线时提示（startGame L1 不触发；_continue 递增后触发）
+      CFG.WEAPONS.forEach(w => { if (w.unlockLevel === this.level && NB.HUD && NB.HUD.toast) NB.HUD.toast('🔓 ' + w.name + ' 已解锁', '#0f8'); });
 
       // Boss 层流转（DESIGN §5.1）：杂兵数量 ×0.4 由 spawnForLevel(level, isBossLayer) 处理，
       // 再 spawnBoss 并放到 arenaForBoss() 竞技场中心

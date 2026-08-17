@@ -141,3 +141,99 @@ vendor/three.min.js → nb.core → nb.input → nb.audio → nb.settings → nb
 - **整体判定**：核心 P0 功能契约完整、代码健康、命中判定已修复，但存在 1 个明确的功能逻辑缺陷（drone 引信）与回归门禁假绿，按 DESIGN §6「全部通过才算本迭代完成」的标准，**本轮不建议直接发布**；上述问题修复成本低，修复后可放行。P1 项（问题 3/4/5、提示 1）可随下一迭代排期。
 
 *报告生成：QA 只读审查 · 未改动 src/*、index.html、_realtest.cjs 及 docs/ 下其他文件。*
+
+---
+
+# R2 复审结论（追加）
+
+> 审查角色：测试工程师（QA，R2 复审，只读）
+> 审查对象：R2_SPEC.md（R2-1）声明的 P1-9/10/11/12 契约 + §6 平衡基线 + §7 遗留修复 vs `src/` 实际实现；R1 五测试回归；冒烟（尽力而为）
+> 审查日期：2025-08-17（会话内）
+> 权限说明：仅追加本小节；未改动 src/*、index.html、_test_*.cjs 及 docs/ 下其他文件。
+
+## 1. 检查项清单与结果
+
+| # | 检查项 | 方法 | 结果 |
+|---|---|---|---|
+| 1 | 13 个 src/*.js 静态语法 | `node --check` 逐文件 | ✅ 全部通过（0 语法错误） |
+| 2 | index.html script 列表 ↔ src/ 文件清单 | 逐行比对 | ✅ 13 模块同序、无缺漏、无多余（vendor/three.min.js + nb.core→nb.game） |
+| 3 | R2_SPEC 契约交叉核对（§2.4/§4.5/§5.3/§7） | grep 跨文件「实现处 + 调用处 + 签名」 | ✅ 全部就位且签名一致（见 §2.3 表） |
+| 4 | R1 五测试回归（26 断言） | node 逐个运行 | ❌ 25 绿 / 1 红（`_realtest.cjs` #1 失败，见问题 1） |
+| 5 | 冒烟（msedge --headless=new 截图） | 本轮仅尝试 1 次 | ⚠️ 环境限制失败（同 R1 签名，见 §3） |
+
+## 2. 通过项（证据）
+
+### 2.1 静态语法与完整性
+`node --check` 对 src/ 下 13 个文件（nb.core / nb.input / nb.audio / nb.settings / nb.perks / nb.world / nb.models / nb.entities / nb.enemies / nb.player / nb.renderer / nb.hud / nb.game）全部 OK。index.html L142-155 按 `nb.core → nb.game` 固定顺序加载 13 个模块，与 src/ 目录一一对应；未新增 src 模块（R2 新对象均挂 nb.core.js：`NB.Palette`、`CFG.RENDER_QUALITY`）✅。
+
+### 2.2 R2 契约数值锁定（nb.core.js）
+- P1-9：`CFG.WEAPONS[2].unlockLevel === 3`（等离子速射）、`[3].unlockLevel === 5`（电弧枪）；手枪/霰枪无 `unlockLevel`（L1 即用）✅
+- P1-10：`CFG.PLAYER.jumpBuffer === 0.12`、`sprintCd === 0.25` ✅
+- P1-11：`CFG.RENDER_QUALITY = { low:{particles:450,dust:300,sky:250,projectiles:40}, std:{particles:900,dust:600,sky:500,projectiles:60}, detect(env) }`（std == R1 现状）✅
+- §6：武器 28/16×8@0.72/13@0.07/38·pierce2；`DIFFICULTY.hpBase=0.10/hpQuad=0.006/dmgBase=0.045/countCap=22/eliteCap=0.32`；`BOSS.base={hp:1600,dmg:20,projSpeed:6,score:2500}` ✅
+- §7.1：`CFG.ENEMIES.boss.subtype === 'titan'`（数据表补齐，兜底链「数据默认 + 代码兜底」双保险）✅
+
+### 2.3 契约交叉核对表（实现 ↔ 调用 ↔ 签名一致）
+
+| 契约（R2_SPEC） | 实现处 | 调用处 | 结论 |
+|---|---|---|---|
+| `Player.isUnlocked(i)→boolean`（§2.4） | nb.player.js L172（`!w\|\|!w.unlockLevel` 或 `!Game/!level` 视为已解锁，与规格语义逐条一致） | nb.player.js L182（switchTo 拒绝分支）；nb.hud.js L173（update 槽位刷新） | ✅ |
+| `Player.switchTo(i)→boolean`（§2.4） | nb.player.js L179（未解锁 → toast「⚠ …需抵达数据层 N 解锁」+ sfx.empty + return false；成功 return true） | nb.player.js L124-127（Digit1-4）；`_realtest.cjs` 等测试 | ✅ |
+| HUD 槽位锁态渲染（§2.4，update 内部） | nb.hud.js L170-187（`🔒` 替换数字 + 灰化边框 + `title="数据层 N 解锁"`；解锁恢复数字；`data-i` 结构不变，回归 #7e 安全） | 自身每帧 | ✅ |
+| `Game._loadLevel()` 解锁 toast（§2.4） | nb.game.js L93（`w.unlockLevel === this.level` → toast「🔓 …已解锁」；startGame L1 不触发，_continue 递增后触发） | 自身 | ✅ |
+| `MENU_HTML` 文案同步（§2.4，兼修 FIX_REPORT §10 #1） | nb.game.js L21（「③ 等离子速射（3 层解锁）④ 电弧枪·穿透（5 层解锁）」） | Game.toMenu()（L322 还原 overlay） | ✅ |
+| 跳跃缓冲（§3.2） | nb.player.js L111-114（按下 Space 写缓冲 → 落地窗口内起跳并清零） | 自身 update() | ✅ |
+| 冲刺冷却（§3.2） | nb.player.js L93-97（松开后 `_sprintCd = 0.25`；冷却期内 `sprint=false`；reset/softReset L61/L69 清零） | 自身 update() | ✅ |
+| 装弹完成重置 cd（§3.2） | nb.player.js L143（补弹后 `ws.cd = 0`） | 自身 update() | ✅ |
+| 死亡拦截射击（§3.2，确认已实现+注释锁定） | nb.player.js L198（`tryShoot` 首行 `if (!this.alive) return;`） | 自身 | ✅ |
+| `CFG.RENDER_QUALITY.detect(env)`（§4.3） | nb.core.js L77-81（dpr<1.5 或 宽<1024 或 核数≤4 → low；支持 `e.dpr`/`e.width`/`e.cores`） | nb.settings.js L23（init 自动检测赋值 `this.quality`） | ✅ |
+| `Settings.quality` 自动分档（§4.5） | nb.settings.js L23 | nb.entities.js L14-34（quality()/tierValue）；nb.renderer.js L14-35（同规则回落 std） | ✅ |
+| `Particles.budget`（§4.5） | nb.entities.js L41/L44（init 按档位赋值；spawn L68 按 budget 截断） | 自身 spawn() | ✅ |
+| `Projectiles.spawn()` 峰值保护（§4.5，签名不变） | nb.entities.js L131-135（超限 shift 最旧一发 + scene 移除，新弹必出现） | nb.enemies.js 既有弹幕调用点 | ✅ |
+| 障碍 InstancedMesh + `userData.tile`（§4.4） | nb.world.js L454-523（pillar/crate/barrier/bunker 全部实例化并打 tile 标签） | buildThree() 自身；_test_perf 断言目标 | ✅ |
+| 尘埃/星空点数分档（§4.4） | nb.renderer.js L87（sky）/ L129（dust）按 `tierValue` 取值 | 自身 | ✅ |
+| `NB.Palette = { MODES, map, css, apply }`（§5.3，nb.core.js 纯函数） | nb.core.js L169-214（map: RGB→HSL 仅改色相+饱和度下限；apply: ①深拷贝快照 ②改写 CFG.ENEMIES/WEAPONS/BOSS.types 色 ③World.palette 映射（不改写 theme 本体）④场景已建则重跑 buildThree；mode=0 幂等还原） | nb.settings.js L25（init）/ L44（applyAll）/ L90（setPalette onchange） | ✅ |
+| `Settings.DEFAULTS.palette = 0` + `_els.palette` UI 行（§5.4-1） | nb.settings.js L12 / L73（「色觉模式」select#setPalette 正常/红绿/蓝黄）/ L79 / L90 | 自身 | ✅ |
+| HUD 色板替换（§5.3） | nb.hud.js `_css()` L111-115；HP/SH 条 L130（0x0f6/0xf33/0x0af）；敌人血条 L266（0x19ff9c/0xff3344/0xffe600/0x0ff 经 css 映射）；小地图 L332 读 `World.palette` | 自身每帧 | ✅ |
+| 敌人/武器模型色（§5.3） | nb.models.js L200-206（boss titan 主色 0xff2255 / hive 0x88ff33 及 glowSprite 经 `Palette.map` 映射，mode 读 Settings.values.palette） | 自身 + nb.enemies.js（弹幕用 t.color 已映射） | ✅ |
+| World.generate 的 palette 赋值点（§5.3） | nb.world.js `setPaletteMode` L43-48（复制后逐色映射，不改写 theme.palette 本体），generate L228 调用 | regionColor/buildThree/HUD 小地图读 `this.palette` 自动跟随 | ✅ |
+| Boss 音效接线（§7.2，结论已接线） | nb.audio.js L67 `bossIntro` / L74 `bossPhase` | nb.enemies.js L361（spawnBoss）/ L447（_bossEnterPhase） | ✅ |
+
+### 2.4 R1 五测试回归明细（合计 26 断言：25 绿 / 1 红）
+
+| 测试文件 | 断言 | 结果 |
+|---|---|---|
+| `_realtest.cjs` | 4（#1 武器循环、#2 命中盒 core/stalker/mech） | ❌ #1 失败；#2 三条通过 |
+| `_test_boss.cjs` | 9（#3a-3e Boss 契约、#6a-6d 胜利条件） | ✅ 全绿 |
+| `_test_drone.cjs` | 6（#4a-4f 自爆蜂群 + 引信/边缘伤害） | ✅ 全绿 |
+| `_test_difficulty.cjs` | 2（#5a-5b 难度曲线单调、hpScale(10)=2.386） | ✅ 全绿 |
+| `_test_regression.cjs` | 5（#7a-7e 全模块/连通/出生舱/刷点/4 武器 4 槽） | ✅ 全绿 |
+
+## 3. 冒烟测试记录（尽力而为，仅 1 次）
+
+- 浏览器：`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`（存在）。
+- 命令：`--headless=new --disable-gpu --enable-unsafe-swiftshader --window-size=1280,720 --virtual-time-budget=4000 --screenshot=smoke_r2.png file:///D:/project/AIWork/DSH/One/index.html`。
+- 结果：**启动即崩溃，无截图产出**（exit -1）。崩溃签名与 R1 完全一致：`FATAL mojo platform_channel.cc Check failed: 拒绝访问 (0x5)` + `crashpad ... OpenProcess 拒绝访问`。
+- 原因判定：当前执行沙箱禁止子进程打开命名管道 / 跨进程句柄，Chromium browser↔renderer 的 Mojo IPC 无法建立。**属运行环境限制，非项目缺陷**；本轮按任务要求仅尝试 1 次，不反复重试。与 R2_SPEC §8「无头冒烟维持环境限制」一致，建议桌面环境人工截图冒烟。
+
+## 4. 问题列表（R2 复审发现）
+
+### 🔴 问题 1【严重 · 回归门禁破坏】`_realtest.cjs` #1 红：P1-9 解锁机制合入后未按 R2_SPEC §9.1 适配
+- 现象：`damage dealt: {"pistol":84,"shotgun":16,"smg":0,"arc":0}`，shots：pistol 3 / shotgun 1 / smg 0 / arc 0 → 断言「smg/arc 均造成真实伤害且开火」失败，exit 1。
+- 根因（已用临时验证脚本证实）：P1-9 后 L1 下 `switchTo(2/3)`（SMG L3 / 电弧 L5）被 `isUnlocked` 拒绝 → weaponIdx 停在霰枪，且测试在 smg/arc 的 weaponState 上重置 cd，霰枪 cd 未推进 → `tryShoot` 直接 return，smg/arc 一枪未开。R2_SPEC §9.1 明确要求 `startGame()` 后加一行 `NB.Game.level = 10;`，**该适配行未合入**（§10 风险提示「1 与适配必须同批」命中）。
+- 验证：临时脚本按 §9.1 加 `NB.Game.level = 10;` 后 #1 全绿（pistol 84 / shotgun 16 / smg 39 / arc 76，weaponIdx 最终 3）——证明 P1-9 实现本身正确，问题仅在测试适配缺失。
+- 影响：违反硬性约束 #5（R1 必须保持全绿）→ **本轮不可发布**。
+- 修复：`_realtest.cjs` L25 后补一行 `NB.Game.level = 10;`（属测试代理职责；QA 只读未改）。
+
+### 🔴 问题 2【中 · R2 验收缺口】§9.2 规划的 5 个新测试文件与 §7.2 增补断言未交付
+- `glob _test*.cjs` 仅 6 个文件（harness + 5 个 R1 测试）；R2_SPEC §9.2 要求的 `_test_unlock.cjs`（≈9）/ `_test_feel.cjs`（≈6）/ `_test_perf.cjs`（≈8）/ `_test_colorblind.cjs`（≈8）/ `_test_balance.cjs`（≈10）均不存在；`_test_boss.cjs` 亦无 §7.2 的 #3f/#3g 音效防回归断言。
+- 影响：R2_SPEC 验收底线「既有 26 + 新增 ≈43 = ≥69 断言全绿」**未达成且无法演示**；色板 map 关键对（0xff0066→0xff6a00 等）、跳跃缓冲/冲刺冷却行为、draw call ≤40、弹幕峰值 40/60 等 R2 新逻辑目前无自动断言兜底。
+- 修复：测试代理按 §9.2 交付 5 个新测试文件 + §7.2 两条增补，重跑确认 ≥69 断言全绿。
+
+## 5. R2 复审结论
+
+- **代码实现层**：R2_SPEC 全部契约（P1-9 解锁、P1-10 手感、P1-11 性能分档与 InstancedMesh、P1-12 色板替换、§6 数值基线、§7 遗留修复）在实现处与调用处**均存在且签名一致**，数值与规格逐项吻合；未新增 src 模块，index.html 13 模块顺序未变；文案全中文、无外部资源引用。
+- **回归层**：R1 五测试 26 断言中 25 绿，但 `_realtest.cjs` #1 红——**硬性约束 #5 被破坏**。
+- **整体判定**：因问题 1（回归门禁红，且为 R2_SPEC §9.1 明确要求的适配缺失）与问题 2（§9.2 验收测试未交付），按「R1 全绿 + R2 验收底线」双重标准，**本轮不建议发布（passed=false）**。修复路径明确且成本低：测试代理补 `_realtest.cjs` 一行适配 + 交付 §9.2 五个新测试与 §7.2 增补断言，全部 `node _*.cjs` 退出码 0 后即可放行。
+
+*R2 复审：QA 只读 · 未改动 src/*、index.html、_realtest.cjs、_test_*.cjs 及 docs/ 下其他文件；临时验证脚本已删除。*

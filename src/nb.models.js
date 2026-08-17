@@ -197,7 +197,13 @@
       const THREE = T(); if (!THREE) return null;
       const isTitan = subtype !== 'hive';
       const def = (NB.CFG.ENEMIES && NB.CFG.ENEMIES.boss) || {};
-      const col = isTitan ? 0xff2255 : 0x88ff33;
+      // R2（P1-12 色盲模式，契约 §5.3）：主色常量 0xff2255（titan）/0x88ff33（hive）
+      // 与各自 glowSprite 色经 NB.Palette.map 映射（mode 读 Settings.values.palette；
+      // mode=0 恒等 → 正常模式零变化）。bossTint 转阶段变色为瞬态警示，不映射（文档注明）。
+      const mapC = (NB.Palette && NB.Palette.map) ? NB.Palette.map : (c) => c;
+      const mode = (NB.Settings && NB.Settings.values && NB.Settings.values.palette) || 0;
+      const col = mapC(isTitan ? 0xff2255 : 0x88ff33, mode);
+      const lightCol = mapC(isTitan ? 0xff2233 : 0x88ff33, mode);   // 本体红灯（mode=0 保持原色）
       const g = new THREE.Group();
       g.userData.type = 'boss';
       g.userData.subtype = subtype;
@@ -205,19 +211,19 @@
 
       if (isTitan) {
         // 歼灭者：主体 + 双环 + 主眼 + 4 主炮 + 背鳍 + 裙甲
-        const bodyMat = mat(0x0c0614, { emissive: 0xff2255, emissiveIntensity: 0.35 });
+        const bodyMat = mat(0x0c0614, { emissive: col, emissiveIntensity: 0.35 });
         phaseMats.push(bodyMat);
         const body = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 1), bodyMat);
         g.add(body);
-        const ringA = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.09, 10, 40), new THREE.MeshBasicMaterial({ color: 0xff2255 }));
+        const ringA = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.09, 10, 40), new THREE.MeshBasicMaterial({ color: col }));
         ringA.rotation.x = Math.PI / 2; g.add(ringA); g.userData.ringA = ringA; phaseMats.push(ringA.material);
         const ringB = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.06, 10, 36), new THREE.MeshBasicMaterial({ color: 0xff44aa, transparent: true, opacity: 0.8 }));
         ringB.rotation.z = 1.1; g.add(ringB); g.userData.ringB = ringB; phaseMats.push(ringB.material);
         const eye = new THREE.Mesh(new THREE.SphereGeometry(0.5, 18, 18), new THREE.MeshBasicMaterial({ color: 0xffffff }));
         eye.position.z = 0.9; g.add(eye); g.userData.eyeCore = eye; phaseMats.push(eye.material);
-        const cannonMat = mat(0x05050c, { emissive: 0xff2255, emissiveIntensity: 0.3 });
+        const cannonMat = mat(0x05050c, { emissive: col, emissiveIntensity: 0.3 });
         phaseMats.push(cannonMat);
-        const gunTipMat = new THREE.MeshBasicMaterial({ color: 0xff2255 });
+        const gunTipMat = new THREE.MeshBasicMaterial({ color: col });
         phaseMats.push(gunTipMat);
         const cannons = [], gunTips = [];
         const cpos = [[1.25, 0, 0], [-1.25, 0, 0], [0, 0, 1.25], [0, 0, -1.25]];
@@ -233,7 +239,7 @@
         }
         g.userData.cannons = cannons; g.userData.gunTips = gunTips;
         // 背鳍 ×4（四向斜上）
-        const finMat = mat(0x0a0a18, { emissive: 0xff2255, emissiveIntensity: 0.15 });
+        const finMat = mat(0x0a0a18, { emissive: col, emissiveIntensity: 0.15 });
         for (let i = 0; i < 4; i++) {
           const a = i * Math.PI / 2 + Math.PI / 4;
           const fin = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.5, 4), finMat);
@@ -249,7 +255,7 @@
           sk.position.set(Math.cos(a) * 1.15, -0.6, Math.sin(a) * 1.15);
           g.add(sk);
         }
-        g.userData.glow = glowSprite(0xff2255, 4.2);
+        g.userData.glow = glowSprite(col, 4.2);
       } else {
         // 蜂巢母体：八面主体 + 卵囊 + 产卵口 + 复眼带 + 机械腿
         const bodyMat = mat(0x07120a, { emissive: 0x66ff22, emissiveIntensity: 0.3 });
@@ -281,11 +287,11 @@
           g.add(leg); legs.push(leg);
         }
         g.userData.legs = legs;
-        g.userData.glow = glowSprite(0x88ff33, 3.8);
+        g.userData.glow = glowSprite(col, 3.8);
       }
 
-      // Boss 本体红灯（ART §3.5：随 mesh 自动跟随，零每帧开销）
-      const bl = new THREE.PointLight(isTitan ? 0xff2233 : 0x88ff33, 1.4, 26, 1.5);
+      // Boss 本体红灯（ART §3.5：随 mesh 自动跟随，零每帧开销；色觉模式下随主色映射）
+      const bl = new THREE.PointLight(lightCol, 1.4, 26, 1.5);
       bl.position.y = 2.5; g.add(bl);
       g.userData.phaseMats = phaseMats;
       g.userData.phaseMat = phaseMats[0] || null;   // 阶段变色主材质（供外部直读）

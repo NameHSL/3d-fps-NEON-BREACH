@@ -8,10 +8,9 @@ Desktop.ini
 .idea/
 
 # temp test scaffolding I created during development
-_*.cjs
+# (正式测试套件 _realtest.cjs / _test_*.cjs 保留入库，见下方负向规则)
 _smoke*.cjs
 _regress*.cjs
-_real*.cjs
 _look*.cjs
 _probe*.cjs
 _raytest*.cjs
@@ -25,6 +24,11 @@ _apisymbols*.cjs
 _boot_test*.cjs
 test_harness.mjs
 test_levels.mjs
+_*.tmp.cjs
+
+# 正式回归测试套件（勿忽略）
+!_realtest.cjs
+!_test_*.cjs
 
 # node (not used at runtime, but in case)
 node_modules/

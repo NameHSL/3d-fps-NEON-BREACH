@@ -171,3 +171,95 @@ node _test_regression.cjs → exit 0（5/5 PASS）
 - 已知遗留（非本轮清单）：QA 提示 1「菜单文案未提电弧枪」、提示 2「CFG.ENEMIES.boss 无 subtype 兜底 titan」为纯文案/兜底项，未纳入本轮修复范围，可随下一迭代处理。
 
 *本报告为活文档：若后续调整难度缩放或引信数值，请同步回写 §3/§5 与对应测试断言。*
+
+---
+
+# R2 修复报告（追加）
+
+> 角色：修复工程师（R2 Fix Agent）
+> 修复日期：2025-08-17（会话内）
+> 依据：QA_REPORT.md R2 复审问题 1/2/3（问题 1 = 回归门禁破坏；问题 2 = R2 验收缺口；问题 3 = 环境限制）
+> 修改范围：测试侧文件（`_realtest.cjs` 适配复核、`_test_boss.cjs` #3f/#3g 复核、新增 5 个规格命名测试文件、删除中间态 `_test_r2.cjs`）+ 文档（`docs/TEST_REPORT.md` 附录 A 更新、`README.md` 测试清单、`docs/FIX_REPORT.md` 本节）
+> 架构约束：未新增 src 模块、未改 index.html 加载顺序、未动任何 src/*（R2 实现已在上一轮合入工作区，本轮仅测试侧与文档侧）
+
+## 0. 结论速览
+
+| # | QA 问题 | 处置 | 验证 |
+|---|---|---|---|
+| 1 | `_realtest.cjs` #1 红：P1-9 后 L1 下 switchTo(2/3) 被拒，smg/arc 一枪未开（回归门禁破坏） | ✅ 已修复（适配行已在工作区合入，本轮复核 + 全套回归） | `_realtest.cjs` exit 0：pistol 84 / shotgun 16 / smg 39 / arc 76，4/4 PASS |
+| 2 | R2_SPEC §9.2 的 5 个测试文件与 §7.2 增补断言未交付（验收缺口） | ✅ 已修复：§7.2 的 #3f/#3g 已在 `_test_boss.cjs`（复核通过）；§9.2 拆分交付 5 个规格命名文件（`_test_unlock/_test_feel/_test_perf/_test_colorblind/_test_balance.cjs`，合计 60 断言） | 5 文件全部 exit 0（13+7+16+13+11=60）；验收底线 88 ≥ 69 ✔ |
+| 3 | 无头浏览器冒烟受限（沙箱拒绝浏览器 IPC，与 R1 记录一致） | ⚠️ 环境限制，无法在本轮修复（非项目缺陷） | 维持建议：桌面环境人工截图冒烟；Node VM 全模块加载与全套测试已覆盖逻辑层 |
+
+**最终验证：R1 5 文件 + R2 5 新文件共 10 个测试全部退出码 0，合计 88 条断言全绿（R1 28 = 26 既有 + #3f/#3g；R2 60）；`node --check` 13 个 src 文件全通过；index.html 13 模块顺序未变、未新增 src 模块。**
+
+## 1. 问题 1：`_realtest.cjs` 回归门禁红（QA 问题 1）——复核确认已修复
+
+### 现状
+R2_SPEC §9.1 要求的适配行已在工作区合入：`_realtest.cjs` `startGame()` 后、武器循环前存在 `NB.Game.level = 10;`（解锁 SMG L3 / 电弧 L5，覆盖全部 4 把武器），随后置 `state='paused'` 屏蔽 onAllCleared 干扰。QA 复审时缺失该行导致的 #1 红已在工作区消除。
+
+### 复核证据（本轮实测）
+```
+damage dealt per weapon (3 shots): {"pistol":84,"shotgun":16,"smg":39,"arc":76}
+shots actually fired per weapon:   {"pistol":3,"shotgun":1,"smg":3,"arc":2}
+[PASS] #1 全部武器（4 把，含 smg/arc）均造成真实伤害且冷却推进有效
+用例合计 4 · 失败 0 · exit 0
+```
+与 QA 临时验证脚本结论一致（smg 39 / arc 76）：P1-9 实现本身正确，问题仅在测试适配缺失，现已补齐。
+
+## 2. 问题 2：R2 验收缺口（QA 问题 2）——已补齐 §7.2 增补 + §9.2 五个测试文件
+
+### 2.1 §7.2 Boss 音效接线防回归（`_test_boss.cjs` #3f/#3g）
+已在工作区合入并复核通过：
+- **#3f**：stub `NB.Audio.sfx.bossIntro` 计数 → `E.spawnBoss(5)` 被调 1 次 ✅
+- **#3g**：stub `NB.Audio.sfx.bossPhase` 计数 → 半血（过 66% 阈值）+ `E.update(0.05)` 驱动转阶段 → 被调 ≥1 次 ✅
+
+### 2.2 §9.2 五个新测试文件（拆分交付）
+初版曾以单一 `_test_r2.cjs`（60 断言，A–E 五节）交付，不符合 §9.2 的文件命名契约；本轮按规格拆分为 5 个**独立可运行**文件（各自新建 harness，互不依赖），断言内容与总数不变，`_test_r2.cjs` 已删除：
+
+| 文件 | 覆盖（R2_SPEC） | 断言 | 实测 |
+|---|---|---|---|
+| `_test_unlock.cjs` | §2.5 P1-9 武器层数解锁（unlockLevel 数值 / L1 拒绝 / toast / 解锁 toast / 菜单文案） | 13 | ✅ exit 0 |
+| `_test_feel.cjs` | §3.4 P1-10 手感（跳跃缓冲×2 / 冲刺冷却×2 / 装弹重置 cd / 死亡拦截） | 7 | ✅ exit 0 |
+| `_test_perf.cjs` | §4.6 P1-11 性能（配置锁 / detect / draw call ≤40 / 障碍零普通网格 / 粒子档位 / 尘埃星空 / 弹幕峰值） | 16 | ✅ exit 0 |
+| `_test_colorblind.cjs` | §5.4 P1-12 色盲（map 恒等 / RG·BY 关键对 / apply 映射与还原 / 不污染 theme / css / 持久化 / UI 行） | 13 | ✅ exit 0 |
+| `_test_balance.cjs` | §6.3/§7.1 平衡基线锁 + subtype 遗留（武器数值 / 解锁 / 难度系数 / Boss base / Perks / subtype） | 11 | ✅ exit 0 |
+
+关键实测数值：L10 静态 draw call 估算 27 ≤ 40、普通 Mesh 9 ≤ 20、障碍 InstancedMesh 7 ≤ 8；弹幕峰值 low 40 / std 60；色板关键对全命中（0xff0066→0xff6a00、0x00ff66→0x00bfff、0x00e6ff→0xbf00ff、0xffe600→0xff4000）；`hpScale(10)=2.386 ∈ [2.38,2.40]`；`spawnBoss(5).hp=1600 / (10).hp=3200`。
+
+### 2.3 拆分适配（与合并版的行为差异，均已实测）
+- `_test_feel.cjs`：前置 `NB.Game.startGame()` 初始化 `stats`（B6 断言 shotsFired）与 `weaponState`（B5 改弹匣），再铺 5×5 开放地图——语义与合并版 A 节先行完全一致。
+- `_test_colorblind.cjs`：前置 `W.generate(1)` 建立 `World.theme`（D11 断言 world 色板依赖 theme.palette），合并版由 C 节 generate(10) 间接提供——拆分后显式化。
+- `_test_perf.cjs`/`_test_balance.cjs`/`_test_unlock.cjs`：自足，无需额外前置。
+
+## 3. 问题 3：无头浏览器冒烟受限（QA 问题 3）——环境限制，非项目缺陷
+
+**无法在本轮修复，维持 QA/R2_SPEC §8 结论。**
+- 现象：`msedge --headless=new` 启动即崩溃（`FATAL mojo platform_channel.cc … 拒绝访问 (0x5)` + crashpad `OpenProcess 拒绝访问`），与 R1 记录完全一致。
+- 原因：本执行沙箱禁止子进程打开命名管道/跨进程句柄，Chromium browser↔renderer 的 Mojo IPC 无法建立。
+- 替代验证（已覆盖）：Node VM + 真实 three.min.js 加载全部 13 模块（`state: menu`）、场景构建/命中判定/Boss/难度/性能/色板路径全部可运行；10 个测试文件全绿。
+- 建议：在正常桌面环境执行一次 `msedge --headless=new --disable-gpu --enable-unsafe-swiftshader --window-size=1280,720 --virtual-time-budget=4000 --screenshot=docs/smoke_r2.png file:///D:/project/AIWork/DSH/One/index.html` 截图冒烟（与 R1 建议一致）。
+
+## 4. 回归验证（最终，全量 10 文件）
+
+```
+node _realtest.cjs         → exit 0（4/4 PASS，含 §9.1 适配）
+node _test_boss.cjs        → exit 0（11/11 PASS，含新增 #3f/#3g）
+node _test_drone.cjs       → exit 0（6/6 PASS）
+node _test_difficulty.cjs  → exit 0（2/2 PASS）
+node _test_regression.cjs  → exit 0（5/5 PASS）
+node _test_unlock.cjs      → exit 0（13/13 PASS）
+node _test_feel.cjs        → exit 0（7/7 PASS）
+node _test_perf.cjs        → exit 0（16/16 PASS）
+node _test_colorblind.cjs  → exit 0（13/13 PASS）
+node _test_balance.cjs     → exit 0（11/11 PASS）
+```
+
+- 稳定性：`_realtest.cjs` 与 R2 五个新文件各连跑 3 轮 0 失败。
+- 静态校验：`node --check` 对 13 个 src 文件全部通过；index.html script 顺序未变（13 模块，无新增）；测试加载列表与 index.html 一致（#7a PASS）。
+- 约束自检（R2_SPEC §9.3）：未新增 src 模块 ✔；文案全中文 ✔；无外部资源引用 ✔；既有 26 断言保持全绿（实际 28：含 #3f/#3g）✔；R2 新增 60 断言全绿 ✔。
+
+## 5. 备注
+
+- 本轮未改动任何 src/* 与 index.html（R2 实现已在上一轮合入工作区并经 QA 复审确认实现层完整）；修复聚焦测试侧交付与文档同步。
+- `docs/TEST_REPORT.md` 附录 A 已按 5 文件结构回写（含拆分说明）；`README.md` 测试清单已补 R2 五个新文件。
+- 遗留建议（非阻塞）：桌面环境人工截图冒烟（§3）；R2_SPEC §6.2 候选数值表待实机反馈触发。

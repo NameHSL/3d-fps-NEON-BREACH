@@ -15,6 +15,7 @@
     recoil: 0, bobPhase: 0, bob: 0, hurtT: 0, stepT: 0,
     switchT: 0, flashOn: true, _flashlight: null, _flashTarget: null,
     _muzzle: null, _weapons: [], _camera: null, _ray: null,
+    _jumpBuffer: 0, _sprintCd: 0, _wasSprint: false,   // P1-10 手感：跳跃缓冲 / 冲刺冷却
     moving: false,
 
     init(camera) {
@@ -57,6 +58,7 @@
       this.vy = 0; this.onGround = true; this.jumpOff = 0;
       this.hp = NB.Perks.maxHp(); this.shield = 0; this.alive = true;
       this.recoil = 0; this.bobPhase = 0; this.bob = 0; this.hurtT = 0;
+      this._jumpBuffer = 0; this._sprintCd = 0; this._wasSprint = false;   // P1-10 清零手感状态
       this.resetWeapons();
     },
     // called on level transition (roguelite: keep HP / perks / weapons)
@@ -64,6 +66,7 @@
       const sp = NB.World.spawnPoint();
       this.x = sp.x; this.z = sp.z; this.eyeY = CFG.EYE_H; this.yaw = sp.yaw; this.pitch = 0;
       this.vy = 0; this.onGround = true; this.jumpOff = 0; this.alive = true; this.hurtT = 0;
+      this._jumpBuffer = 0; this._sprintCd = 0; this._wasSprint = false;   // P1-10 清零手感状态
       for (const ws of this.weaponState) { ws.cd = 0; ws.reload = 0; }
       this.heal(15);
     },
@@ -86,7 +89,12 @@
       if (I.isDown('KeyA')) { ix -= r[0]; iz -= r[1]; }
       const len = Math.hypot(ix, iz);
       this.moving = len > 0.01;
-      const sprint = I.isDown('ShiftLeft') || I.isDown('ShiftRight');
+      // P1-10 冲刺冷却：松开 Shift 后 0.25s 内按住不加速（防反复开关无节奏约束）
+      const sprintWant = I.isDown('ShiftLeft') || I.isDown('ShiftRight');
+      if (this._sprintCd > 0) this._sprintCd -= dt;
+      if (!sprintWant && this._wasSprint) this._sprintCd = CFG.PLAYER.sprintCd;
+      this._wasSprint = sprintWant;
+      const sprint = sprintWant && this._sprintCd <= 0;
       const speed = CFG.PLAYER.speed * NB.Perks.k.speedMul * (sprint ? CFG.PLAYER.sprintMul : 1);
       if (this.moving) {
         ix = ix / len * speed; iz = iz / len * speed;
@@ -99,8 +107,12 @@
       } else { this.bobPhase += dt * 2; }
       this.bob = Math.sin(this.bobPhase) * (this.moving ? 0.045 : 0.012);
 
-      // jump / gravity
-      if (I.pressed('Space') && this.onGround) { this.vy = CFG.PLAYER.jumpV; this.onGround = false; NB.Audio.sfx.jump(); }
+      // jump / gravity — P1-10 跳跃缓冲：落地前 0.12s 内按跳仍起跳（消除「按早了没反应」）
+      if (I.pressed('Space')) this._jumpBuffer = CFG.PLAYER.jumpBuffer;
+      else if (this._jumpBuffer > 0) this._jumpBuffer -= dt;
+      if (this._jumpBuffer > 0 && this.onGround) {
+        this.vy = CFG.PLAYER.jumpV; this.onGround = false; this._jumpBuffer = 0; NB.Audio.sfx.jump();
+      }
       if (!this.onGround) {
         this.vy -= CFG.PLAYER.gravity * dt;
         this.jumpOff += this.vy * dt;
@@ -128,6 +140,7 @@
             const need = mag - ws.ammo;
             const take = Math.min(need, ws.reserve === Infinity ? need : ws.reserve);
             ws.ammo += take; if (ws.reserve !== Infinity) ws.reserve -= take;
+            ws.cd = 0;   // P1-10 装弹完成瞬间重置武器冷却（避免霰枪+快速装填后仍受 cd 拖尾）
           }
         }
       }
@@ -155,9 +168,24 @@
       }
     },
 
+    // P1-9 武器层数解锁判定（契约 R2_SPEC §2.4）：无 Game 或未定义 level（菜单/纯模块测试）视为已解锁
+    isUnlocked(i) {
+      const w = CFG.WEAPONS[i];
+      if (!w || !w.unlockLevel) return true;
+      if (!NB.Game || !NB.Game.level) return true;
+      return NB.Game.level >= w.unlockLevel;
+    },
+    // P1-9：返回 boolean（成功 true / 拒绝 false，兼容旧调用者——现无调用者依赖返回值）
     switchTo(i) {
-      if (i === this.weaponIdx || i < 0 || i >= CFG.WEAPONS.length) return;
+      if (i === this.weaponIdx || i < 0 || i >= CFG.WEAPONS.length) return false;
+      const w = CFG.WEAPONS[i];
+      if (!this.isUnlocked(i)) {
+        if (NB.HUD && NB.HUD.toast) NB.HUD.toast('⚠ ' + w.name + ' 需抵达数据层 ' + w.unlockLevel + ' 解锁', '#ff0');
+        if (NB.Audio && NB.Audio.sfx) NB.Audio.sfx.empty();
+        return false;
+      }
       this.weaponIdx = i; this._showWeapon(i); this.switchT = 1; NB.Audio.sfx.empty();
+      return true;
     },
     toggleFlash() { this.flashOn = !this.flashOn; if (this._flashlight) this._flashlight.visible = this.flashOn; },
     reload() {
@@ -167,7 +195,7 @@
     },
 
     tryShoot() {
-      if (!this.alive) return;
+      if (!this.alive) return;   // P1-10 死亡瞬间拦截射击（契约：alive=false 后直接 return，已实现并锁定）
       const ws = this.weaponState[this.weaponIdx], w = CFG.WEAPONS[this.weaponIdx];
       if (ws.cd > 0 || ws.reload > 0) return;
       if (ws.ammo <= 0) { NB.Audio.sfx.empty(); this.reload(); return; }

@@ -8,18 +8,45 @@
   const T = () => (window.THREE || NB.THREE);
   const scene = () => NB.Renderer && NB.Renderer.scene;
 
+  /* R2（P1-11）画质档位解析：优先 NB.Settings.quality（Settings.init 自动检测），
+     缺失时按 CFG.RENDER_QUALITY.detect 同规则现场检测；均不可用回落标准档。
+     标准档数值 = 现状（粒子 900 / 弹幕 60）。 */
+  const quality = () => {
+    const q = NB.Settings && NB.Settings.quality;
+    if (q === 'low' || q === 'std') return q;
+    const RQ = NB.CFG && NB.CFG.RENDER_QUALITY;
+    if (RQ && RQ.detect) {
+      try {
+        const w = window || {};
+        return RQ.detect({
+          devicePixelRatio: w.devicePixelRatio || 1, dpr: w.devicePixelRatio || 1,
+          width: w.innerWidth || 1280,
+          cores: (w.navigator && w.navigator.hardwareConcurrency) || 4,
+        });
+      } catch (e) { /* 检测失败回落标准档 */ }
+    }
+    return 'std';
+  };
+  const tierValue = (key, def) => {
+    const RQ = NB.CFG && NB.CFG.RENDER_QUALITY;
+    const q = quality();
+    return (RQ && RQ[q] && RQ[q][key] != null) ? RQ[q][key] : def;
+  };
+
   /* ---------------- PARTICLES (Points pool) ---------------- */
-  const PMAX = 900;
+  /* R2（P1-11）粒子预算分档：PMAX 常量 → 实例字段 budget（init 时按档位赋值；
+     低配 450 / 标准 900 = 现状；Boss 弹幕/爆炸粒子峰值在 budget 内安全） */
   const Particles = {
     _pos: null, _col: null, _vel: null, _life: null, _max: null,
-    _points: null, _count: 0,
+    _points: null, _count: 0, budget: 900,
     init() {
       const THREE = T(); if (!THREE) return;
-      this._pos = new Float32Array(PMAX * 3);
-      this._col = new Float32Array(PMAX * 3);
-      this._vel = new Float32Array(PMAX * 3);
-      this._life = new Float32Array(PMAX);
-      this._max = new Float32Array(PMAX);
+      this.budget = tierValue('particles', 900);
+      this._pos = new Float32Array(this.budget * 3);
+      this._col = new Float32Array(this.budget * 3);
+      this._vel = new Float32Array(this.budget * 3);
+      this._life = new Float32Array(this.budget);
+      this._max = new Float32Array(this.budget);
       this._count = 0;
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(this._pos, 3));
@@ -38,7 +65,7 @@
       const c = new (T().Color)(color);
       const speed = opts.speed || 3, life = opts.life || 0.5, spread = opts.spread || 1, sz = opts.up || 0;
       for (let n = 0; n < count; n++) {
-        if (this._count >= PMAX) break;
+        if (this._count >= this.budget) break;
         const i = this._count++;
         const a = Math.random() * Math.PI * 2;
         const ph = (Math.random() - 0.5) * Math.PI;
@@ -82,7 +109,15 @@
       this._points.geometry.setDrawRange(0, this._count);
     },
     clear() { this._count = 0; if (this._points) this._points.geometry.setDrawRange(0, 0); },
-    dispose() { const s = scene(); if (s && this._points) s.remove(this._points); this._points = null; },
+    dispose() {
+      const s = scene(); if (s && this._points) s.remove(this._points);
+      // R2 资源生命周期：回收 Points 的几何体/材质（glowTex 纹理归 Models 共享，不在此回收）
+      if (this._points) {
+        if (this._points.geometry) this._points.geometry.dispose();
+        if (this._points.material) this._points.material.dispose();
+      }
+      this._points = null; this._count = 0;
+    },
   };
 
   /* ---------------- PROJECTILES (enemy bolts) ---------------- */
@@ -91,6 +126,13 @@
     // opts: {homing, turnRate, life}（LEVEL_DESIGN §6 契约，向后兼容）
     spawn(x, y, z, vx, vy, vz, color, dmg, opts) {
       const m = NB.Models.projectile(color); if (!m) return;
+      // R2（P1-11）Boss 弹幕峰值保护：总量上限（低配 40 / 标准 60），
+      // 超限先移除最旧一发（scene 移除 + shift），保证新弹（Boss 弹幕）总是出现
+      const cap = tierValue('projectiles', 60);
+      if (this.list.length >= cap) {
+        const old = this.list.shift();
+        if (old && old.mesh) { const s = scene(); if (s) s.remove(old.mesh); }
+      }
       m.position.set(x, y, z); const s = scene(); if (s) s.add(m);
       opts = opts || {};
       this.list.push({ x, y, z, vx, vy, vz, color, dmg, life: opts.life || 4, mesh: m, homing: !!opts.homing, turnRate: opts.turnRate || 2.2 });
