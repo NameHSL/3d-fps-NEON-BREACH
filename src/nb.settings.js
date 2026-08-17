@@ -4,9 +4,15 @@
    ============================================================ */
 (function (NB) {
   'use strict';
-  const DEFAULTS = { mouseSens: 0.0022, invertX: false, invertY: false, fov: 76, volume: 0.45 };
+  // 契约 DESIGN §5.7：shake/crosshair/dmgNumbers/difficulty 字段先行
+  //   difficulty 供 nb.enemies.js _diff() 缩放 hp/dmg；dmgNumbers/crosshair 由 HUD 实时读取
+  const DEFAULTS = {
+    mouseSens: 0.0022, invertX: false, invertY: false, fov: 76, volume: 0.45,
+    shake: 1, crosshair: 0, dmgNumbers: 1, difficulty: 1,
+  };
 
   const Settings = {
+    DEFAULTS,   // 契约 DESIGN §5.7：暴露默认值表（NB.Settings.DEFAULTS 供外部/测试读取）
     values: Object.assign({}, DEFAULTS),
     _root: null, _open: false, _els: {},
 
@@ -53,18 +59,26 @@
           this._check('反转垂直 (鼠标上→下)', 'setInvY') +
           this._row('视野 FOV', '<input type="range" id="setFov" min="60" max="100" step="1" style="accent-color:#0ff;width:190px;"><span id="lblFov" style="color:#0f8;min-width:42px;text-align:right;"></span>') +
           this._row('音量', '<input type="range" id="setVol" min="0" max="1" step="0.01" style="accent-color:#0ff;width:190px;"><span id="lblVol" style="color:#0f8;min-width:42px;text-align:right;"></span>') +
+          this._row('难度', '<select id="setDiff" style="background:#05010f;color:#0ff;border:1px solid #0ff;border-radius:6px;padding:4px 8px;font-family:inherit;"><option value="1">普通</option><option value="2">困难</option><option value="3">噩梦</option></select>') +
+          this._row('准星样式', '<select id="setCross" style="background:#05010f;color:#0ff;border:1px solid #0ff;border-radius:6px;padding:4px 8px;font-family:inherit;"><option value="0">十字</option><option value="1">圆点</option><option value="2">无</option></select>') +
+          this._check('伤害数字', 'setDmgN') +
+          this._check('屏幕震动', 'setShake') +
           '<button id="setClose" style="margin-top:20px;padding:12px 40px;font-family:inherit;font-size:17px;font-weight:bold;letter-spacing:2px;color:#05010f;background:linear-gradient(135deg,#0ff,#f0f);border:none;border-radius:30px;cursor:pointer;box-shadow:0 0 20px #0ff;">关闭</button>' +
         '</div>';
       document.body.appendChild(root);
       this._root = root;
       const $ = (id) => document.getElementById(id);
-      this._els = { sens: $('setSens'), lblS: $('lblSens'), invX: $('setInvX'), invY: $('setInvY'), fov: $('setFov'), lblF: $('lblFov'), vol: $('setVol'), lblV: $('lblVol') };
+      this._els = { sens: $('setSens'), lblS: $('lblSens'), invX: $('setInvX'), invY: $('setInvY'), fov: $('setFov'), lblF: $('lblFov'), vol: $('setVol'), lblV: $('lblVol'), diff: $('setDiff'), cross: $('setCross'), dmgN: $('setDmgN'), shake: $('setShake') };
 
       this._els.sens.oninput = () => { this.values.mouseSens = +this._els.sens.value / 1000; this._els.lblS.textContent = (+this._els.sens.value).toFixed(2); this.save(); };
       this._els.invX.onchange = () => { this.values.invertX = this._els.invX.checked; this.save(); };
       this._els.invY.onchange = () => { this.values.invertY = this._els.invY.checked; this.save(); };
       this._els.fov.oninput = () => { this.values.fov = +this._els.fov.value; this._els.lblF.textContent = this.values.fov + '°'; this.applyAll(); this.save(); };
       this._els.vol.oninput = () => { this.values.volume = +this._els.vol.value; this._els.lblV.textContent = Math.round(this.values.volume * 100) + '%'; this.applyAll(); this.save(); };
+      this._els.diff.onchange = () => { this.values.difficulty = +this._els.diff.value; this.save(); };       // 敌人 hp/dmg 缩放（Enemies._diff）
+      this._els.cross.onchange = () => { this.values.crosshair = +this._els.cross.value; this.save(); };       // 准星 0 十字 / 1 圆点 / 2 无
+      this._els.dmgN.onchange = () => { this.values.dmgNumbers = this._els.dmgN.checked ? 1 : 0; this.save(); };// 伤害数字开关
+      this._els.shake.onchange = () => { this.values.shake = this._els.shake.checked ? 1 : 0; this.save(); };  // 屏幕震动开关
       $('setClose').onclick = () => this.close();
     },
     _row(label, control) {
@@ -79,6 +93,8 @@
       e.invX.checked = !!v.invertX; e.invY.checked = !!v.invertY;
       e.fov.value = v.fov; e.lblF.textContent = v.fov + '°';
       e.vol.value = v.volume; e.lblV.textContent = Math.round(v.volume * 100) + '%';
+      e.diff.value = v.difficulty; e.cross.value = v.crosshair;
+      e.dmgN.checked = v.dmgNumbers === 1; e.shake.checked = v.shake === 1;
     },
   };
 

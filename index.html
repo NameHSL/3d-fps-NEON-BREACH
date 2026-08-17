@@ -68,6 +68,47 @@
   #msg { margin-top:16px; font-size:17px; color:#fff; min-height:24px; text-shadow:0 0 10px #f55; }
   .hint { color:#089; font-size:12px; margin-top:14px; letter-spacing:2px; }
   .loading { color:#0ff; font-size:15px; letter-spacing:3px; margin-top:18px; }
+
+  /* ---- 表现层增强（Art & Presentation） ---- */
+  /* 低血量警示（ART §4.3） */
+  #lowHp {
+    position: fixed; inset: 0; pointer-events: none; z-index: 6;
+    background: radial-gradient(ellipse at center, transparent 40%, rgba(255,20,40,.28) 100%);
+    opacity: 0; transition: opacity .3s;
+  }
+  body.lowHp #lowHp { opacity: 1; animation: lowPulse 1.1s infinite; }
+  @keyframes lowPulse { 0%,100%{opacity:.55} 50%{opacity:1} }
+
+  /* 升级卡入场 + hover（ART §4.6） */
+  @keyframes cardIn { from { opacity:0; transform:translateY(30px) scale(.8) rotateX(18deg); } to { opacity:1; transform:none; } }
+  .perkCard { transition: transform .15s, box-shadow .15s, border-color .15s; }
+  .perkCard:hover { transform: scale(1.07) translateY(-4px); box-shadow: 0 0 30px #0ff, 0 0 60px #f0f; border-color:#f0f; }
+
+  /* 胜利结算（ART §4.8） */
+  .record { color:#ffd700; font-size:20px; letter-spacing:3px; margin-top:14px; text-shadow:0 0 14px #ffd700; animation: recordPulse 1s infinite alternate; }
+  @keyframes recordPulse { from { opacity:.7; transform:scale(1); } to { opacity:1; transform:scale(1.06); } }
+
+  /* 暂停面板（ART §4.7） */
+  .pausePanel { display:flex; flex-direction:column; align-items:center; gap:8px; margin-top:8px; }
+  .btn-sm {
+    width: 240px; padding: 12px 34px; font-family:inherit; font-size:15px; font-weight:bold;
+    letter-spacing:2px; color:#05010f; background:linear-gradient(135deg,#0ff,#f0f);
+    border:none; border-radius:34px; cursor:pointer; box-shadow:0 0 16px #0ff, 0 0 30px #f0f;
+    transition: transform .15s, box-shadow .15s;
+  }
+  .btn-sm:hover { transform:scale(1.06); box-shadow:0 0 30px #0ff, 0 0 50px #f0f; }
+
+  /* Boss 血条转阶段闪烁（ART §4.4） */
+  @keyframes bossFlash { 0%,100%{ filter:brightness(1); } 50%{ filter:brightness(2.4); } }
+  #bossBar.bossPhaseFlash { animation: bossFlash .4s; }
+
+  /* 主菜单网格底纹（ART §4.7） */
+  #overlay {
+    background:
+      radial-gradient(ellipse at center, rgba(70,0,110,0.5), rgba(2,0,10,0.96)),
+      repeating-linear-gradient(0deg, transparent 0 2px, rgba(0,255,255,.05) 2px 3px),
+      repeating-linear-gradient(90deg, transparent 0 2px, rgba(0,255,255,.05) 2px 3px);
+  }
 </style>
 </head>
 <body>
@@ -75,6 +116,7 @@
 <div id="vignette"></div>
 <div id="scanlines"></div>
 <div id="damageFlash"></div>
+<div id="lowHp"></div>
 <div id="hud"></div>
 
 <div id="overlay">
@@ -83,12 +125,13 @@
   <div class="panel" id="introPanel">
     🎮 <b>操作</b><br>
     <b>W A S D</b> 移动 · <b>鼠标</b> 转向 · <b>鼠标左键</b> 射击<br>
-    <b>SHIFT</b> 冲刺 · <b>空格</b> 跳跃 · <b>1 / 2 / 3</b> 切换武器 · <b>R</b> 装弹 · <b>F</b> 手电<br>
+    <b>SHIFT</b> 冲刺 · <b>空格</b> 跳跃 · <b>1 / 2 / 3 / 4</b> 切换武器 · <b>R</b> 装弹 · <b>F</b> 手电 · <b>ESC</b> 暂停<br>
     <br>
     💀 深入霓虹数据网格，以真 3D 视角击毁所有 <b>机械幽灵</b>，
     收集能量晶核、护盾与弹药，一层层突破更深的维度。<br><br>
-    🔫 <b>武器：</b>① 脉冲手枪 ② 散射霰枪 ③ 等离子速射<br>
-    👾 <b>敌人：</b>漂浮核心 · 潜行蛛机 · 重装机甲（精英变体掉落更好）<br>
+    🏆 <b>目标：</b>突破 <b>10 层</b> 数据网格 —— 第 <b>5 / 10</b> 层将遭遇 <b>Boss</b>，击杀最终 Boss 达成 <b>VICTORY</b> 结算！<br><br>
+    🔫 <b>武器：</b>① 脉冲手枪 ② 散射霰枪 ③ 等离子速射 ④ 电弧枪（穿透）<br>
+    👾 <b>敌人：</b>漂浮核心 · 潜行蛛机 · 重装机甲 · 自爆蜂群（精英变体掉落更好）<br>
     🧬 <b>肉鸽：</b>每层清除后从 3 项强化中选 1，永久叠加；点击 <b>⚙ 设置</b> 调整鼠标/视野/音量
   </div>
   <button class="btn" id="startBtn">▶ 进入网格</button>

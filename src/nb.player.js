@@ -112,6 +112,7 @@
       if (I.pressed('Digit1')) this.switchTo(0);
       if (I.pressed('Digit2')) this.switchTo(1);
       if (I.pressed('Digit3')) this.switchTo(2);
+      if (I.pressed('Digit4')) this.switchTo(3);   // P1-1 电弧枪
       if (I.pressed('KeyR')) this.reload();
       if (I.pressed('KeyF')) this.toggleFlash();
       if (I.leftDown && CFG.WEAPONS[this.weaponIdx].auto) this.tryShoot();
@@ -171,6 +172,7 @@
       if (ws.cd > 0 || ws.reload > 0) return;
       if (ws.ammo <= 0) { NB.Audio.sfx.empty(); this.reload(); return; }
       ws.ammo--; ws.cd = w.fireRate * NB.Perks.k.fireRateMul;
+      if (NB.Game && NB.Game.stats) NB.Game.stats.shotsFired++;   // 结算统计（DESIGN §5.3）
       this.recoil = Math.min(1.4, this.recoil + (w.key === 'shotgun' ? 1.0 : 0.5));
       NB.Audio.sfx.shoot(w.key);
       if (this._muzzle) { this._muzzle.color.setHex(w.color); this._muzzle.intensity = 3; }
@@ -209,12 +211,22 @@
       if (enemies.length) {
         const hits = this._ray.intersectObjects(enemies, true);
         if (hits.length) {
-          let o = hits[0].object;
-          while (o && !o.userData.enemyRef) o = o.parent;
-          if (o && o.userData.enemyRef) {
-            let d = w.dmg * NB.Perks.k.dmgMul; const crit = Math.random() < NB.Perks.k.crit; if (crit) d *= 2;
-            NB.Enemies.damage(o.userData.enemyRef, d, hits[0].point, crit); return;
+          // P1-1 穿透：w.pierce>0 时沿 hits 继续命中后续敌人（伤害 ×0.7/次）；同一敌人只结算一次
+          let pierce = w.pierce || 0, dmgMul = 1, applied = false;
+          const seen = new Set();
+          for (const hit of hits) {
+            let o = hit.object;
+            while (o && !o.userData.enemyRef) o = o.parent;
+            const en = o && o.userData.enemyRef;
+            if (!en || !en.alive || seen.has(en)) continue;
+            seen.add(en);
+            let d = w.dmg * NB.Perks.k.dmgMul * dmgMul; const crit = Math.random() < NB.Perks.k.crit; if (crit) d *= 2;
+            NB.Enemies.damage(en, d, hit.point, crit);
+            applied = true;
+            if (pierce <= 0) break;
+            pierce--; dmgMul *= 0.7;
           }
+          if (applied) return;
         }
       }
       // wall impact along pellet horizontal direction

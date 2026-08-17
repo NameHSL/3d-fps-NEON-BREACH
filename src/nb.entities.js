@@ -88,15 +88,29 @@
   /* ---------------- PROJECTILES (enemy bolts) ---------------- */
   const Projectiles = {
     list: [],
-    spawn(x, y, z, vx, vy, vz, color, dmg) {
+    // opts: {homing, turnRate, life}（LEVEL_DESIGN §6 契约，向后兼容）
+    spawn(x, y, z, vx, vy, vz, color, dmg, opts) {
       const m = NB.Models.projectile(color); if (!m) return;
       m.position.set(x, y, z); const s = scene(); if (s) s.add(m);
-      this.list.push({ x, y, z, vx, vy, vz, color, dmg, life: 4, mesh: m });
+      opts = opts || {};
+      this.list.push({ x, y, z, vx, vy, vz, color, dmg, life: opts.life || 4, mesh: m, homing: !!opts.homing, turnRate: opts.turnRate || 2.2 });
     },
     update(dt) {
       const P = NB.Player;
       for (let i = this.list.length - 1; i >= 0; i--) {
         const p = this.list[i];
+        // homing: 速度向量轻微转向玩家（追踪弹）
+        if (p.homing && P && P.alive) {
+          const dx = P.x - p.x, dy = P.eyeY - p.y, dz = P.z - p.z;
+          const dd = Math.hypot(dx, dy, dz) || 1;
+          const sp = Math.hypot(p.vx, p.vy, p.vz) || 1;
+          const k = Math.min(1, p.turnRate * dt);
+          const nx = p.vx / sp + (dx / dd - p.vx / sp) * k;
+          const ny = p.vy / sp + (dy / dd - p.vy / sp) * k;
+          const nz = p.vz / sp + (dz / dd - p.vz / sp) * k;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          p.vx = nx / nl * sp; p.vy = ny / nl * sp; p.vz = nz / nl * sp;
+        }
         p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.life -= dt;
         let dead = p.life <= 0;
         if (NB.World.worldBlocked(p.x, p.z)) { dead = true; Particles.spawn(p.x, p.y, p.z, p.color, 6, { speed: 2, life: 0.25 }); }
@@ -150,11 +164,17 @@
       }
     },
     _apply(kind, x, y, z) {
+      if (NB.Game && NB.Game.tutStep) NB.Game.tutStep(2);   // 首次拾取 → 拾取引导（契约 DESIGN §5.7）
       NB.Audio.sfx.pickup();
       let label = '', color = '#ffffff';
       if (kind === 'health') { NB.Player.heal(30); label = '+30 HP'; color = '#19ff9c'; }
       else if (kind === 'shield') { NB.Player.addShield(40); label = '+40 护盾'; color = '#1fa6ff'; }
-      else if (kind === 'ammo') { NB.Player.addAmmo(0, 0); NB.Player.addAmmo(1, 14); NB.Player.addAmmo(2, 70); label = '弹药 +14/+70'; color = '#ffe600'; }
+      else if (kind === 'ammo') {
+        NB.Player.addAmmo(0, 0); NB.Player.addAmmo(1, 14); NB.Player.addAmmo(2, 70);
+        label = '弹药 +14/+70';
+        if (CFG.WEAPONS[3]) { NB.Player.addAmmo(3, 16); label += '/+16'; }   // 第 4 把（电弧枪）弹药槽
+        color = '#ffe600';
+      }
       if (NB.HUD && x != null) { NB.HUD.pickupFloat(x, y, z, label, color); NB.HUD.pulseBar(kind); }
     },
     clear() { const s = scene(); for (const p of this.list) if (s && p.mesh) s.remove(p.mesh); this.list = []; },
