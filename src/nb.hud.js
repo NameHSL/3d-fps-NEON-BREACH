@@ -51,6 +51,7 @@
       el.slots = document.getElementById('slots'); el.toast = document.getElementById('toast');
       el.dbg = document.getElementById('dbgTxt'); this._dbgOn = true;
       el.perks = document.getElementById('perksStrip');
+      this._floats = []; this._pulse = { hp: 0, sh: 0, ammo: 0 }; this._lastUpT = 0; this._lastFxT = 0;
       // build weapon slots
       el.slots.innerHTML = CFG.WEAPONS.map((w, i) =>
         '<div data-i="' + i + '" style="width:42px;height:26px;border:2px solid #' + w.color.toString(16).padStart(6, '0') + ';color:#' + w.color.toString(16).padStart(6, '0') + ';display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:bold;background:rgba(0,0,0,.3);">' + (i + 1) + '</div>'
@@ -63,6 +64,18 @@
       fx.width = window.innerWidth; fx.height = window.innerHeight;
     },
     toggleDebug() { this._dbgOn = !this._dbgOn; if (el.dbg) el.dbg.style.display = this._dbgOn ? 'block' : 'none'; },
+
+    // floating gain text at a world position (pickups)
+    pickupFloat(x, y, z, text, color) {
+      this._floats.push({ x, y, z, text, color, t: 0, dur: 1.5 });
+      if (this._floats.length > 24) this._floats.shift();
+    },
+    // make the matching HUD bar/text glow briefly
+    pulseBar(kind) {
+      if (kind === 'health') this._pulse.hp = 0.8;
+      else if (kind === 'shield') this._pulse.sh = 0.8;
+      else if (kind === 'ammo') this._pulse.ammo = 0.8;
+    },
 
     toast(txt, color) {
       if (!el.toast) return;
@@ -79,6 +92,16 @@
 
     update() {
       const P = NB.Player; if (!P) return;
+      // decay pickup pulses (bar glow)
+      const _nowU = performance.now();
+      const _fdt = this._lastUpT ? (_nowU - this._lastUpT) / 1000 : 0.016;
+      this._lastUpT = _nowU;
+      if (this._pulse.hp > 0) { this._pulse.hp -= _fdt; el.hp.style.boxShadow = '0 0 30px 8px #0f6'; }
+      else el.hp.style.boxShadow = '0 0 10px #0f6';
+      if (this._pulse.sh > 0) { this._pulse.sh -= _fdt; el.sh.style.boxShadow = '0 0 24px 6px #0af'; }
+      else el.sh.style.boxShadow = '0 0 8px #0af';
+      if (this._pulse.ammo > 0) { this._pulse.ammo -= _fdt; el.ammo.style.textShadow = '0 0 20px currentColor, 0 0 34px currentColor'; }
+      else el.ammo.style.textShadow = '0 0 10px currentColor';
       el.hp.style.width = util.clamp(P.hp / CFG.PLAYER.maxHp * 100, 0, 100) + '%';
       el.hp.style.background = P.hp > 30 ? '#0f6' : '#f33';
       el.hpT.textContent = Math.ceil(P.hp);
@@ -137,6 +160,7 @@
       c.stroke(); c.shadowBlur = 0;
       c.fillStyle = col; c.fillRect(cx - 1.5, cy - 1.5, 3, 3);
       this._enemyBars(P);
+      this._pickupFloats();
       this._minimap(P);
     },
 
@@ -179,6 +203,35 @@
         if (e.elite || d < 8) { c.fillStyle = '#fff'; c.font = '10px Courier New'; c.fillText(Math.ceil(e.hp), sx, top - (e.elite ? 18 : 8)); }
         c.globalAlpha = 1;
       }
+    },
+
+    // floating pickup gain text: project world pos to screen, rise & fade
+    _pickupFloats() {
+      if (!this._floats || !this._floats.length) return;
+      const THREE = NB.THREE, cam = NB.Renderer && NB.Renderer.camera;
+      if (!THREE || !cam) return;
+      const c = fxC, W = fx.width, H = fx.height;
+      const now = performance.now();
+      const dt = this._lastFxT ? (now - this._lastFxT) / 1000 : 0.016;
+      this._lastFxT = now;
+      if (!this._v3) this._v3 = new THREE.Vector3();
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      this._floats = this._floats.filter(f => (f.t += dt) < f.dur);
+      for (const f of this._floats) {
+        const k = f.t / f.dur;
+        this._v3.set(f.x, f.y + k * 1.1, f.z);
+        this._v3.project(cam);
+        if (this._v3.z > 1) continue;
+        const sx = (this._v3.x * 0.5 + 0.5) * W;
+        const sy = (-this._v3.y * 0.5 + 0.5) * H;
+        c.globalAlpha = 1 - k;
+        c.font = 'bold ' + Math.round(15 + (1 - k) * 5) + 'px Courier New';
+        c.fillStyle = f.color;
+        c.shadowColor = f.color; c.shadowBlur = 10;
+        c.fillText(f.text, sx, sy);
+        c.shadowBlur = 0;
+      }
+      c.globalAlpha = 1;
     },
 
     _minimap(P) {

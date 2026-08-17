@@ -52,8 +52,8 @@
     _showWeapon(i) { this._weapons.forEach((g, idx) => { if (g) g.visible = (idx === i); }); },
 
     reset() {
-      const [wx, wz] = NB.World.cellToWorld(1, 1);
-      this.x = wx; this.z = wz; this.eyeY = CFG.EYE_H; this.yaw = 0; this.pitch = 0;
+      const sp = NB.World.spawnPoint();
+      this.x = sp.x; this.z = sp.z; this.eyeY = CFG.EYE_H; this.yaw = sp.yaw; this.pitch = 0;
       this.vy = 0; this.onGround = true; this.jumpOff = 0;
       this.hp = NB.Perks.maxHp(); this.shield = 0; this.alive = true;
       this.recoil = 0; this.bobPhase = 0; this.bob = 0; this.hurtT = 0;
@@ -61,8 +61,8 @@
     },
     // called on level transition (roguelite: keep HP / perks / weapons)
     softReset() {
-      const [wx, wz] = NB.World.cellToWorld(1, 1);
-      this.x = wx; this.z = wz; this.eyeY = CFG.EYE_H; this.yaw = 0; this.pitch = 0;
+      const sp = NB.World.spawnPoint();
+      this.x = sp.x; this.z = sp.z; this.eyeY = CFG.EYE_H; this.yaw = sp.yaw; this.pitch = 0;
       this.vy = 0; this.onGround = true; this.jumpOff = 0; this.alive = true; this.hurtT = 0;
       for (const ws of this.weaponState) { ws.cd = 0; ws.reload = 0; }
       this.heal(15);

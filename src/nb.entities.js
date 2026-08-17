@@ -142,18 +142,20 @@
         }
         if (P && P.alive && d2p < 0.4) {
           pk.taken = true;
-          this._apply(pk.kind);
+          this._apply(pk.kind, pk.x, pk.y, pk.z);
           Particles.spawn(pk.x, pk.y, pk.z, pk.mesh.userData.color || 0xffffff, 16, { speed: 3, life: 0.45 });
           const s = scene(); if (s && pk.mesh) s.remove(pk.mesh);
           this.list.splice(i, 1);
         }
       }
     },
-    _apply(kind) {
+    _apply(kind, x, y, z) {
       NB.Audio.sfx.pickup();
-      if (kind === 'health') NB.Player.heal(30);
-      else if (kind === 'shield') NB.Player.addShield(40);
-      else if (kind === 'ammo') { NB.Player.addAmmo(0, 0); NB.Player.addAmmo(1, 14); NB.Player.addAmmo(2, 70); }
+      let label = '', color = '#ffffff';
+      if (kind === 'health') { NB.Player.heal(30); label = '+30 HP'; color = '#19ff9c'; }
+      else if (kind === 'shield') { NB.Player.addShield(40); label = '+40 护盾'; color = '#1fa6ff'; }
+      else if (kind === 'ammo') { NB.Player.addAmmo(0, 0); NB.Player.addAmmo(1, 14); NB.Player.addAmmo(2, 70); label = '弹药 +14/+70'; color = '#ffe600'; }
+      if (NB.HUD && x != null) { NB.HUD.pickupFloat(x, y, z, label, color); NB.HUD.pulseBar(kind); }
     },
     clear() { const s = scene(); for (const p of this.list) if (s && p.mesh) s.remove(p.mesh); this.list = []; },
   };

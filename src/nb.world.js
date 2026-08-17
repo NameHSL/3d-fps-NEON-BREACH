@@ -12,13 +12,13 @@
 
   const World = {
     grid: [], gridW: 0, gridH: 0, CELL: CFG.CELL, WALL_H: CFG.WALL_H,
-    _meshes: [], _seed: 1,
+    _meshes: [], _seed: 1, _chamberIdx: null,
 
     // ---- generation (pure grid logic, testable) ----
     generate(level) {
       this._seed = (level * 2654435761) >>> 0;
       const rng = util.makeRng(this._seed);
-      const N = util.clamp(7 + Math.floor(level * 0.8), 7, 15);
+      const N = util.clamp(8 + Math.floor(level * 0.9), 8, 16);
       const w = 2 * N + 1, h = 2 * N + 1;
       this.gridW = w; this.gridH = h;
       const m = [];
@@ -49,11 +49,41 @@
         if (x > 0 && y > 0 && x < w - 1 && y < h - 1) m[y][x] = 0;
       }
       const rooms = 2 + (level % 3);
+      const roomCells = [];
       for (let r = 0; r < rooms; r++) {
         const rw = 3 + ((rng() * 3) | 0), rh = 3 + ((rng() * 3) | 0);
         const rx = 1 + ((rng() * (w - rw - 2)) | 0), ry = 1 + ((rng() * (h - rh - 2)) | 0);
-        for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) m[y][x] = 0;
+        for (let y = ry; y < ry + rh; y++) for (let x = rx; x < rx + rw; x++) { m[y][x] = 0; roomCells.push([x, y]); }
       }
+      // obstacles inside rooms (never in 1-wide corridors): 6 = pillar, 7 = crate
+      const obstacleTarget = Math.min(roomCells.length, 4 + Math.floor(N * 0.8));
+      for (let i = 0; i < obstacleTarget; i++) {
+        const c = roomCells[(rng() * roomCells.length) | 0];
+        const x = c[0], y = c[1];
+        if (m[y][x] !== 0) continue;                 // already used / not open
+        if (util.dist(x, y, 1, 1) < 3.5) continue;    // keep spawn chamber clear
+        let nb = 0;
+        if (m[y + 1][x] === 0) nb++; if (m[y - 1][x] === 0) nb++;
+        if (m[y][x + 1] === 0) nb++; if (m[y][x - 1] === 0) nb++;
+        if (nb < 4) continue;                         // room interior only, keep maze connected
+        m[y][x] = rng() < 0.55 ? 6 : 7;
+      }
+      // --- dedicated spawn chamber at the top-left corner (enclosed, entrance faces +x) ---
+      this._chamberIdx = new Set();
+      // wall off a corner block, then carve the chamber + doorway into it
+      for (let y = 1; y <= 3; y++) for (let x = 1; x <= 4; x++) m[y][x] = 1;
+      const ch = (x, y) => { m[y][x] = 0; this._chamberIdx.add(y * w + x); };
+      for (let y = 1; y <= 2; y++) for (let x = 1; x <= 3; x++) ch(x, y); // room 3x2
+      ch(4, 1); ch(4, 2); // 2-wide doorway on the right
+      // extend the doorway right until it meets open maze cells
+      let ex = 4;
+      for (let k = 0; k < 16; k++) {
+        const openNear = ((m[1][ex + 1] === 0 || m[2][ex + 1] === 0) || (m[3] && m[3][ex] === 0));
+        if (openNear || ex + 1 >= w - 1) break;
+        ch(ex + 1, 1); ch(ex + 1, 2); ex++;
+      }
+      // walling off the corner may have cut maze paths: reconnect any islands
+      this._repairConnectivity(m, 2, 1, w, h);
       // store region index in wall value: paletteIndex+1
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         if (m[y][x] === 1) {
@@ -61,10 +91,65 @@
           m[y][x] = region + 1; // 1..PALETTE.length
         }
       }
-      // ensure spawn open
-      m[1][1] = 0; m[1][2] = 0; m[2][1] = 0;
       this.grid = m;
       return m;
+    },
+    // BFS reachability map from (sx, sy)
+    _flood(m, sx, sy, w, h) {
+      const seen = new Uint8Array(h * w);
+      const q = [[sy, sx]]; seen[sy * w + sx] = 1;
+      let head = 0;
+      while (head < q.length) {
+        const [y, x] = q[head++];
+        for (const d of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const ny = y + d[0], nx = x + d[1];
+          if (ny < 0 || nx < 0 || ny >= h || nx >= w) continue;
+          if (m[ny][nx] !== 0 || seen[ny * w + nx]) continue;
+          seen[ny * w + nx] = 1; q.push([ny, nx]);
+        }
+      }
+      return seen;
+    },
+    // true if every open cell is reachable from (sx, sy)
+    _reachable(m, sx, sy, w, h) {
+      const seen = this._flood(m, sx, sy, w, h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
+        if (m[y][x] === 0 && !seen[y * w + x]) return false;
+      return true;
+    },
+    // open wall gaps to reconnect any islands created by enclosing the chamber.
+    // first pass protects the chamber's own walls; second pass is a last resort.
+    _repairConnectivity(m, sx, sy, w, h) {
+      this._repairPass(m, sx, sy, w, h, false);
+      if (!this._reachable(m, sx, sy, w, h)) this._repairPass(m, sx, sy, w, h, true);
+    },
+    _repairPass(m, sx, sy, w, h, allowChamber) {
+      for (let iter = 0; iter < 40; iter++) {
+        const seen = this._flood(m, sx, sy, w, h);
+        let fixed = false;
+        outer:
+        for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+          if (m[y][x] !== 0 || seen[y * w + x]) continue; // unreachable open cell
+          for (const d of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const wy = y + d[0], wx = x + d[1];
+            if (wy <= 0 || wx <= 0 || wy >= h - 1 || wx >= w - 1 || m[wy][wx] !== 1) continue;
+            if (!allowChamber) {
+              let touches = false;
+              for (const d2 of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                const cy = wy + d2[0], cx = wx + d2[1];
+                if (this._chamberIdx && this._chamberIdx.has(cy * w + cx)) { touches = true; break; }
+              }
+              if (touches) continue;
+            }
+            for (const d2 of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+              const ry = wy + d2[0], rx = wx + d2[1];
+              if (ry < 0 || rx < 0 || ry >= h || rx >= w) continue;
+              if (m[ry][rx] === 0 && seen[ry * w + rx]) { m[wy][wx] = 0; fixed = true; break outer; }
+            }
+          }
+        }
+        if (!fixed) break;
+      }
     },
 
     isWallCell(mx, my) {
@@ -126,9 +211,15 @@
 
     openCells() {
       const out = [];
+      const idx = this._chamberIdx;
       for (let y = 1; y < this.gridH - 1; y++) for (let x = 1; x < this.gridW - 1; x++)
-        if (this.grid[y][x] === 0) out.push([x, y]);
+        if (this.grid[y][x] === 0 && !(idx && idx.has(y * this.gridW + x))) out.push([x, y]);
       return out;
+    },
+    // where the player spawns: back of the chamber, facing the entrance (+x)
+    spawnPoint() {
+      const [wx, wz] = this.cellToWorld(2, 1);
+      return { x: wx, z: wz, yaw: -Math.PI / 2 };  // face +x (toward the doorway into the maze)
     },
     cellToWorld(cx, cz) { return [(cx + 0.5) * this.CELL, (cz + 0.5) * this.CELL]; },
 
@@ -163,7 +254,7 @@
       const byRegion = {};
       for (let y = 0; y < this.gridH; y++) for (let x = 0; x < this.gridW; x++) {
         const v = this.grid[y][x];
-        if (v > 0) { (byRegion[v] = byRegion[v] || []).push([x, y]); }
+        if (v >= 1 && v <= 5) { (byRegion[v] = byRegion[v] || []).push([x, y]); }
       }
       const wallGeom = new THREE.BoxGeometry(C, H, C);
       const capGeom = new THREE.BoxGeometry(C * 1.02, 0.12, C * 1.02);
@@ -190,18 +281,31 @@
         scene.add(cap); this._meshes.push(cap);
       }
 
-      // a few decorative neon pillars in open cells
-      const cells = this.openCells();
-      const pillarMat = new THREE.MeshStandardMaterial({ color: 0x111122, emissive: 0x00ffff, emissiveIntensity: 0.6, metalness: 0.6, roughness: 0.3 });
-      const pillarGeom = new THREE.CylinderGeometry(0.08, 0.08, H, 8);
-      const rng = util.makeRng(this._seed ^ 0x9e3779b9);
-      for (let i = 0; i < Math.floor(cells.length / 7); i++) {
-        const c = cells[(rng() * cells.length) | 0];
-        if (!c) break;
-        if (util.dist(c[0], c[1], 1, 1) < 3) continue;
-        const [wx, wz] = this.cellToWorld(c[0], c[1]);
-        const p = new THREE.Mesh(pillarGeom, pillarMat);
-        p.position.set(wx, H / 2, wz); scene.add(p); this._meshes.push(p);
+      // obstacles: neon pillars (6, thick & full block) and crates (7, half-height cover)
+      const pillarMat = new THREE.MeshStandardMaterial({ color: 0x14142e, emissive: 0x00e6ff, emissiveIntensity: 0.5, metalness: 0.6, roughness: 0.3 });
+      const pillarGeom = new THREE.CylinderGeometry(0.24, 0.24, H, 10);
+      const ringGeom = new THREE.CylinderGeometry(0.31, 0.31, 0.16, 10);
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0x00e6ff });
+      const crateMat = new THREE.MeshStandardMaterial({ color: 0x1a1a34, emissive: 0xffae00, emissiveIntensity: 0.22, metalness: 0.5, roughness: 0.5 });
+      const crateGeom = new THREE.BoxGeometry(C * 0.78, 1.2, C * 0.78);
+      const crateTopGeom = new THREE.BoxGeometry(C * 0.8, 0.1, C * 0.8);
+      const crateTopMat = new THREE.MeshBasicMaterial({ color: 0xffae00 });
+      for (let y = 0; y < this.gridH; y++) for (let x = 0; x < this.gridW; x++) {
+        const v = this.grid[y][x];
+        if (v === 6 || v === 7) {
+          const [wx, wz] = this.cellToWorld(x, y);
+          if (v === 6) {
+            const p = new THREE.Mesh(pillarGeom, pillarMat);
+            p.position.set(wx, H / 2, wz); scene.add(p); this._meshes.push(p);
+            const ring = new THREE.Mesh(ringGeom, ringMat);
+            ring.position.set(wx, H - 0.08, wz); scene.add(ring); this._meshes.push(ring);
+          } else {
+            const crate = new THREE.Mesh(crateGeom, crateMat);
+            crate.position.set(wx, 0.6, wz); scene.add(crate); this._meshes.push(crate);
+            const top = new THREE.Mesh(crateTopGeom, crateTopMat);
+            top.position.set(wx, 1.25, wz); scene.add(top); this._meshes.push(top);
+          }
+        }
       }
     },
 
